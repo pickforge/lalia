@@ -8,7 +8,7 @@ surfaces.
 ## Desktop
 
 - **Brand v3 ("Marble and Ember") & rename to Pickforge Lalia**: Adopted the
-  Brand v3 Plate artwork, studio Colophon, canonical Tablet icons, GTK4
+  Brand v3 Plate artwork, studio Colophon, canonical Calliope portraits, GTK4
   Presence/Plinth overlay styling, and Omarchy bar widget (`pickforge.lalia`).
 - **Seamless rename continuity**: Crate `pickforge-lalia`, binary `lalia` with
   `pickscribe` symlink/argv[0] compatibility shim, `lalia.service` with
@@ -22,7 +22,7 @@ surfaces.
 ## Android
 
 - **Brand v3 mobile refresh**: Marble and Ember theme, GFS Didot display
-  typography, canonical Tablet launcher icons, and `CalliopeBust` artwork.
+  typography, canonical Calliope launcher, splash and idle bubble icons, and `CalliopeBust` artwork.
 - **Display rename with upgrade continuity**: App display name updated to
   **Lalia** (`pickforge_lalia` Dart package) while preserving `applicationId`
   `dev.pickforge.pickscribe` for seamless in-place updates.

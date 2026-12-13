@@ -43,7 +43,7 @@ void main() {
     fakePlatform(service: false);
     final services = await start(tester, onboarded: false);
     await tester.pumpWidget(LaliaApp(services: services));
-    // Onboarding shows the 8 fps animated Tablet mark at 64 px, so pump instead of settling.
+    // Onboarding animates the Calliope bust, so pump instead of settling.
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Set up Lalia'), findsOneWidget);
 

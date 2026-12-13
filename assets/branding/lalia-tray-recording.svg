@@ -1,11 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 48 48" fill="none" role="img" aria-label="Lalia tray icon recording">
-  <title>Lalia tray icon recording</title>
-  <mask id="chip-tray-rec">
-    <rect width="48" height="48" fill="#fff"/>
-    <circle cx="35" cy="38" r="10.2" fill="#000"/>
-  </mask>
-  <g fill="#E9E6DF" mask="url(#chip-tray-rec)"><rect x="8" y="4" width="29" height="37" rx="6"/></g>
-  <circle cx="35.5" cy="38.5" r="6.3" fill="#FF7A1A">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="24" height="24">
+  <path fill="#E9E6DF" fill-rule="evenodd" d="M2 6Q2 3 3 2L6.5 4.5Z M4.5 1.5Q8 1 9 4Q6 4 4.5 1.5Z M9 1.5Q13 2 13 6Q10 6 9 1.5Z M6 6Q10 4 12 7Q15 6 14 9Q11 11 9 8Z M1.5 9L4 6L8 8Q10 9 10 14L5 15L6 12H3L3.5 9Z M3.7 8.6L6.6 8L4.5 7.4Z"/>
+  <circle cx="12.5" cy="12.5" r="2.6" fill="#0A0A0B"/>
+  <circle cx="12.5" cy="12.5" r="1.5" fill="#FF7A1A">
     <animate attributeName="opacity" values="1;0.45;1" dur="1.3s" repeatCount="indefinite"/>
   </circle>
 </svg>

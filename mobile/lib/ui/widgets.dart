@@ -1,7 +1,4 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
 
 import '../services.dart';
 import 'calliope_bust.dart';
@@ -177,193 +174,24 @@ class EmptyState extends StatelessWidget {
   }
 }
 
-/// Canonical Pickforge v3 Tablet mark: marble writing tablet with lower-right chip and ember.
-/// Solid below 64 px; 1-bit Bayer 4x4 dithered at 8 fps at 64 px and above (static when faded
-/// or when reduced motion is enabled).
-class BrandMark extends StatefulWidget {
+/// Static Calliope portrait, shared with the Android launcher.
+class BrandMark extends StatelessWidget {
   const BrandMark({super.key, this.size = 48, this.faded = false});
 
   final double size;
   final bool faded;
 
   @override
-  State<BrandMark> createState() => _BrandMarkState();
+  Widget build(BuildContext context) => Image.asset(
+    'assets/branding/calliope.png',
+    width: size,
+    height: size,
+    excludeFromSemantics: true,
+    opacity: faded ? const AlwaysStoppedAnimation(0.55) : null,
+  );
 }
 
-class _BrandMarkState extends State<BrandMark> with SingleTickerProviderStateMixin {
-  Ticker? _ticker;
-  int _step = 0;
-
-  bool get _shouldAnimate {
-    if (widget.size < 64 || widget.faded) return false;
-    return !MediaQuery.disableAnimationsOf(context);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _syncTicker();
-  }
-
-  @override
-  void didUpdateWidget(BrandMark oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.size != widget.size || oldWidget.faded != widget.faded) {
-      _syncTicker();
-    }
-  }
-
-  void _syncTicker() {
-    if (_shouldAnimate) {
-      _ticker ??= createTicker((elapsed) {
-        final next = elapsed.inMilliseconds ~/ 125;
-        if (next != _step) setState(() => _step = next);
-      });
-      if (!_ticker!.isActive) _ticker!.start();
-    } else {
-      _ticker?.stop();
-    }
-  }
-
-  @override
-  void dispose() {
-    _ticker?.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final dither = widget.size >= 64;
-    final reducedMotion = widget.faded || MediaQuery.disableAnimationsOf(context);
-    return CustomPaint(
-      size: Size.square(widget.size),
-      painter: dither
-          ? _DitherTabletPainter(faded: widget.faded, reducedMotion: reducedMotion, t: _step / 8.0)
-          : _SolidTabletPainter(faded: widget.faded),
-    );
-  }
-}
-
-/// Draws the solid 48x48 Tablet mark (used under 64 px and inside the bubble).
-void _paintSolidTablet(Canvas canvas, double size, {required Color marble, Color? ember}) {
-  canvas.save();
-  canvas.scale(size / 48);
-  final tablet = Path()
-    ..addRRect(
-      RRect.fromRectAndRadius(const Rect.fromLTWH(8, 4, 29, 37), const Radius.circular(6)),
-    );
-  final chip = Path()..addOval(Rect.fromCircle(center: const Offset(35, 38), radius: 10.2));
-  final carved = Path.combine(PathOperation.difference, tablet, chip);
-  canvas.drawPath(carved, Paint()..color = marble);
-  if (ember != null) {
-    canvas.drawCircle(const Offset(35.5, 38.5), 6.3, Paint()..color = ember);
-  }
-  canvas.restore();
-}
-
-class _SolidTabletPainter extends CustomPainter {
-  const _SolidTabletPainter({required this.faded});
-
-  final bool faded;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    _paintSolidTablet(
-      canvas,
-      size.shortestSide,
-      marble: faded ? Palette.muted : Palette.marble,
-      ember: faded ? null : Palette.ember,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_SolidTabletPainter oldDelegate) => faded != oldDelegate.faded;
-}
-
-class _DitherTabletPainter extends CustomPainter {
-  const _DitherTabletPainter({required this.faded, required this.reducedMotion, required this.t});
-
-  final bool faded;
-  final bool reducedMotion;
-  final double t;
-
-  static const _bayer = <double>[
-    0.5 / 16,
-    8.5 / 16,
-    2.5 / 16,
-    10.5 / 16,
-    12.5 / 16,
-    4.5 / 16,
-    14.5 / 16,
-    6.5 / 16,
-    3.5 / 16,
-    11.5 / 16,
-    1.5 / 16,
-    9.5 / 16,
-    15.5 / 16,
-    7.5 / 16,
-    13.5 / 16,
-    5.5 / 16,
-  ];
-
-  static bool _insideTablet(double x, double y) {
-    final dx = math.max((x - 22.5).abs() - 14.5 + 6.0, 0.0);
-    final dy = math.max((y - 22.5).abs() - 18.5 + 6.0, 0.0);
-    return math.sqrt(dx * dx + dy * dy) <= 6.0;
-  }
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const n = 36;
-    const k = n / 48.0;
-    final cell = size.shortestSide / n;
-    final az = ((225 + (reducedMotion ? 0 : 14 * math.sin(t * 0.7))) * math.pi) / 180;
-    final lx = math.cos(az);
-    final ly = math.sin(az);
-    final glow = faded ? 0.0 : (reducedMotion ? 0.8 : 0.72 + 0.28 * math.sin(t * 2.2));
-    final marblePaint = Paint()..color = faded ? Palette.muted : Palette.marble;
-    final emberPaint = Paint()..color = Palette.ember;
-
-    for (var y = 0; y < n; y++) {
-      for (var x = 0; x < n; x++) {
-        final px = (x + 0.5) / k;
-        final py = (y + 0.5) / k;
-        final thr = _bayer[(x & 3) + ((y & 3) << 2)];
-        final bd = math.sqrt((px - 35) * (px - 35) + (py - 38) * (py - 38));
-        final ed = math.sqrt((px - 35.5) * (px - 35.5) + (py - 38.5) * (py - 38.5));
-
-        Paint? paint;
-        if (ed <= 6.3) {
-          if (!faded) paint = emberPaint;
-        } else if (bd > 10.2 && _insideTablet(px, py)) {
-          final edge =
-              !_insideTablet(px - 1.4, py - 1.4) ||
-              !_insideTablet(px + 1.4, py - 1.4) ||
-              !_insideTablet(px - 1.4, py + 1.4);
-          final lit = 0.6 + (0.52 * ((px - 22.5) * lx + (py - 22.5) * ly)) / 18;
-          final heat = glow > 0 ? math.max(0.0, 1.0 - (bd - 10.2) / (8 + 5 * glow)) * glow : 0.0;
-          if (lit > thr || (edge && lit > 0.3)) {
-            paint = marblePaint;
-          } else if (heat > thr * 1.05) {
-            paint = emberPaint;
-          }
-        }
-        if (paint != null) {
-          canvas.drawRect(Rect.fromLTWH(x * cell, y * cell, cell + 0.25, cell + 0.25), paint);
-        }
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_DitherTabletPainter oldDelegate) =>
-      faded != oldDelegate.faded ||
-      reducedMotion != oldDelegate.reducedMotion ||
-      t != oldDelegate.t;
-}
-
-/// The bubble as it looks over other apps at rest, for the size and opacity preview. It
-/// matches BubbleView.kt.
+/// Keep the idle portrait at 90% of the bubble diameter, as in BubbleView.kt.
 class BubbleGlyph extends StatelessWidget {
   const BubbleGlyph({super.key, required this.size, this.opacity = 1});
 
@@ -373,36 +201,23 @@ class BubbleGlyph extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Opacity(
     opacity: opacity,
-    child: CustomPaint(size: Size.square(size), painter: const _BubblePainter()),
+    child: SizedBox.square(
+      dimension: size,
+      child: Center(
+        child: Container(
+          width: size * 0.8,
+          height: size * 0.8,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: Palette.surface,
+            shape: BoxShape.circle,
+            border: Border.all(color: Palette.border, width: size * 0.022),
+          ),
+          child: ClipOval(child: BrandMark(size: size * 0.72)),
+        ),
+      ),
+    ),
   );
-}
-
-class _BubblePainter extends CustomPainter {
-  const _BubblePainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final s = size.shortestSide;
-    final center = size.center(Offset.zero);
-    final radius = s / 2 - s * 0.06;
-    canvas.drawCircle(center, radius, Paint()..color = Palette.surface);
-    canvas.drawCircle(
-      center,
-      radius,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = s * 0.03
-        ..color = Palette.border,
-    );
-    final markSize = radius * 1.15;
-    canvas.save();
-    canvas.translate(center.dx - markSize / 2, center.dy - markSize / 2);
-    _paintSolidTablet(canvas, markSize, marble: Palette.marble, ember: Palette.ember);
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_BubblePainter oldDelegate) => false;
 }
 
 /// Another app's icon, or a neutral placeholder while it loads or when the app is gone.

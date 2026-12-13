@@ -122,7 +122,7 @@ Lalia keeps your recent dictations, so text is not lost when no text field had f
 
 ## Omarchy
 
-On Omarchy, the install script also installs a bar widget. Enable it once with `omarchy plugin enable pickforge.lalia`. The Marble Tablet icon shows whether Lalia is listening (pulsing ember) or thinking. Its panel holds the history, the dictionary, the suggested corrections, and the timings of recent dictations.
+On Omarchy, the install script also installs a bar widget. Enable it once with `omarchy plugin enable pickforge.lalia`. The Calliope icon shows whether Lalia is listening (pulsing ember) or thinking. Its panel holds the history, the dictionary, the suggested corrections, and the timings of recent dictations.
 
 ## Android
 
