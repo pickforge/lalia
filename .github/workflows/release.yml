@@ -124,6 +124,23 @@ jobs:
           git clone --depth 1 --branch "$flutter" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
 
+      # Flutter's included build resolves Kotlin separately from the app's repositories.
+      - name: Resolve Flutter plugin dependencies from Maven Central
+        run: |
+          export GRADLE_USER_HOME="$RUNNER_TEMP/gradle"
+          echo "GRADLE_USER_HOME=$GRADLE_USER_HOME" >> "$GITHUB_ENV"
+          mkdir -p "$GRADLE_USER_HOME/init.d"
+          cat > "$GRADLE_USER_HOME/init.d/flutter.gradle" <<'EOF'
+          gradle.beforeSettings { settings ->
+              if (settings.settingsDir == new File(System.getenv('RUNNER_TEMP'), 'flutter/packages/flutter_tools/gradle')) {
+                  settings.pluginManagement.repositories {
+                      mavenCentral()
+                      gradlePluginPortal()
+                  }
+              }
+          }
+          EOF
+
       - name: Android SDK packages
         run: |
           ndk=$(sed -n 's/.*val ndkVersion: String = "\(.*\)"/\1/p' \
