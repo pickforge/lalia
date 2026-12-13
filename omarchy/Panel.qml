@@ -27,8 +27,8 @@ Panel {
   readonly property color brandEmber: "#FF7A1A"
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
 
-  // Canonical 48x48 Marble and Ember Tablet mark (solid < 64 px).
-  component TabletMark: Canvas {
+  // Calliope micro portrait. Keep it inline for standalone plugin installs.
+  component CalliopeMark: Canvas {
     property color marbleColor: root.brandMarble
     property color emberColor: root.brandEmber
     property real emberOpacity: 1.0
@@ -44,40 +44,55 @@ Panel {
     onPaint: {
       var ctx = getContext("2d")
       ctx.reset()
-      var s = Math.min(width, height) / 48.0
+      var s = Math.min(width, height) / 16
       if (s <= 0) return
       ctx.save()
-      ctx.translate((width - 48 * s) / 2, (height - 48 * s) / 2)
+      ctx.translate((width - 16 * s) / 2, (height - 16 * s) / 2)
       ctx.scale(s, s)
-
-      // Marble rounded tablet: x=8, y=4, w=29, h=37, rx=6
       ctx.fillStyle = marbleColor
       ctx.beginPath()
-      ctx.moveTo(14, 4)
-      ctx.lineTo(31, 4)
-      ctx.arcTo(37, 4, 37, 10, 6)
-      ctx.lineTo(37, 35)
-      ctx.arcTo(37, 41, 31, 41, 6)
-      ctx.lineTo(14, 41)
-      ctx.arcTo(8, 41, 8, 35, 6)
-      ctx.lineTo(8, 10)
-      ctx.arcTo(8, 4, 14, 4, 6)
+      ctx.moveTo(2, 6)
+      ctx.quadraticCurveTo(2, 3, 3, 2)
+      ctx.lineTo(6.5, 4.5)
+      ctx.closePath()
+      ctx.moveTo(4.5, 1.5)
+      ctx.quadraticCurveTo(8, 1, 9, 4)
+      ctx.quadraticCurveTo(6, 4, 4.5, 1.5)
+      ctx.moveTo(9, 1.5)
+      ctx.quadraticCurveTo(13, 2, 13, 6)
+      ctx.quadraticCurveTo(10, 6, 9, 1.5)
+      ctx.moveTo(6, 6)
+      ctx.quadraticCurveTo(10, 4, 12, 7)
+      ctx.quadraticCurveTo(15, 6, 14, 9)
+      ctx.quadraticCurveTo(11, 11, 9, 8)
+      ctx.closePath()
+      ctx.moveTo(1.5, 9)
+      ctx.lineTo(4, 6)
+      ctx.lineTo(8, 8)
+      ctx.quadraticCurveTo(10, 9, 10, 14)
+      ctx.lineTo(5, 15)
+      ctx.lineTo(6, 12)
+      ctx.lineTo(3, 12)
+      ctx.lineTo(3.5, 9)
       ctx.closePath()
       ctx.fill()
 
-      // Lower-right circular chip cutout: cx=35, cy=38, r=10.2
       ctx.globalCompositeOperation = "destination-out"
       ctx.beginPath()
-      ctx.arc(35, 38, 10.2, 0, Math.PI * 2)
+      ctx.moveTo(3.7, 8.6)
+      ctx.lineTo(6.6, 8)
+      ctx.lineTo(4.5, 7.4)
+      ctx.closePath()
+      ctx.moveTo(15.1, 12.5)
+      ctx.arc(12.5, 12.5, 2.6, 0, Math.PI * 2)
       ctx.fill()
 
-      // Forge ember dot: cx=35.5, cy=38.5, r=6.3
       ctx.globalCompositeOperation = "source-over"
       if (showEmber) {
         ctx.globalAlpha = emberOpacity
         ctx.fillStyle = emberColor
         ctx.beginPath()
-        ctx.arc(35.5, 38.5, 6.3, 0, Math.PI * 2)
+        ctx.arc(12.5, 12.5, 1.5, 0, Math.PI * 2)
         ctx.fill()
       }
       ctx.restore()
@@ -394,7 +409,7 @@ Panel {
 
   // ---------------------------------------------------------------- bar icon
 
-  // Default is the solid Tablet icon. While listening, its ember pulses; while thinking,
+  // Default is the Calliope icon. While listening, its ember pulses; while thinking,
   // it breathes slowly. Offline dims the mark.
   property real pulse: 1.0
 
@@ -421,7 +436,7 @@ Panel {
     dimmed: root.offline
     tooltipText: "Lalia: " + root.stateLabel() + (root.release ? ", update available" : "")
     iconComponent: Component {
-      TabletMark {
+      CalliopeMark {
         width: 24
         height: 24
         opacity: root.offline ? 0.45 : 1.0
@@ -487,7 +502,7 @@ Panel {
             fontFamily: root.fontFamily
 
             iconComponent: Component {
-              TabletMark {
+              CalliopeMark {
                 width: Style.font.display
                 height: Style.font.display
                 opacity: root.offline ? 0.45 : 1.0

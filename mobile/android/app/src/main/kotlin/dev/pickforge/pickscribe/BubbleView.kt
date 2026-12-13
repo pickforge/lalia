@@ -5,7 +5,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
@@ -20,7 +19,7 @@ import kotlin.math.pow
 import kotlin.math.sin
 
 /**
- * The round bubble: the solid Marble Tablet mark at rest, bars that follow the voice while
+ * The round bubble: Calliope at rest, bars that follow the voice while
  * listening, and an arc that turns around the rim while thinking.
  */
 class BubbleView(context: Context) : View(context) {
@@ -55,10 +54,7 @@ class BubbleView(context: Context) : View(context) {
         strokeCap = Paint.Cap.ROUND
     }
     private val box = RectF()
-    private val tabletPath = Path()
-    private var markOriginX = 0f
-    private var markOriginY = 0f
-    private var markScale = 1f
+    private val portrait = requireNotNull(context.getDrawable(R.drawable.ic_launcher_foreground))
 
     init {
         // Lets the display drop from 120 Hz while only the bubble moves.
@@ -147,18 +143,11 @@ class BubbleView(context: Context) : View(context) {
             alpha(Color.WHITE, 0.18f), alpha(Color.WHITE, 0.08f),
             Shader.TileMode.CLAMP,
         )
-        val markSize = radius * 1.15f
-        markScale = markSize / 48f
-        markOriginX = cx - markSize / 2f
-        markOriginY = cy - markSize / 2f
-        val rectPath = Path().apply {
-            addRoundRect(RectF(8f, 4f, 37f, 41f), 6f, 6f, Path.Direction.CW)
-        }
-        val chipPath = Path().apply {
-            addCircle(35f, 38f, 10.2f, Path.Direction.CW)
-        }
-        tabletPath.reset()
-        tabletPath.op(rectPath, chipPath, Path.Op.DIFFERENCE)
+        // The adaptive foreground has a 64-unit portrait in a 108-unit viewport.
+        val half = radius * 0.9f * 108f / 64f
+        portrait.setBounds(
+            (cx - half).toInt(), (cy - half).toInt(), (cx + half).toInt(), (cy + half).toInt(),
+        )
         rim.strokeWidth = max(1f, size * 0.022f)
         arc.strokeWidth = max(1.5f, size * 0.035f)
         ink.strokeWidth = unit * 1.3f
@@ -200,22 +189,10 @@ class BubbleView(context: Context) : View(context) {
         }
         canvas.drawCircle(cx, cy, radius - rim.strokeWidth / 2f, rim)
         when (mode) {
-            Mode.IDLE -> drawMark(canvas)
+            Mode.IDLE -> portrait.draw(canvas)
             Mode.LISTENING -> drawBars(canvas, accent)
             Mode.THINKING -> drawThinking(canvas)
         }
-    }
-
-    // Canonical solid Marble Tablet mark (48-unit grid) at rest.
-    private fun drawMark(canvas: Canvas) {
-        canvas.save()
-        canvas.translate(markOriginX, markOriginY)
-        canvas.scale(markScale, markScale)
-        fill.color = MARBLE
-        canvas.drawPath(tabletPath, fill)
-        fill.color = EMBER
-        canvas.drawCircle(35.5f, 38.5f, 6.3f, fill)
-        canvas.restore()
     }
 
     private fun drawBars(canvas: Canvas, accent: Int) {

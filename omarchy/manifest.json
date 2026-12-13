@@ -12,7 +12,7 @@
   },
   "barWidget": {
     "displayName": "Lalia",
-    "description": "Marble Tablet icon that shows the dictation state, with a panel for history, timings, and the dictionary.",
+    "description": "Calliope icon that shows the dictation state, with a panel for history, timings, and the dictionary.",
     "category": "AI",
     "aliases": ["lalia", "pickscribe", "dictation"],
     "allowMultiple": false,

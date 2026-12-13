@@ -439,10 +439,20 @@ fn drain_due(
 /// Omarchy, where the user adds or ignores it; a stray click never changes the dictionary.
 pub fn announce() {
     std::thread::spawn(move || {
-        let clicked = Command::new("notify-send")
+        // notify-send takes a path. Keep the portrait in the binary for standalone installs.
+        let portrait = include_bytes!("../assets/branding/lalia-app-icon-64.png");
+        let icon = config::data_dir().join("lalia-calliope.png");
+        let mut notification = Command::new("notify-send");
+        if std::fs::read(&icon).is_ok_and(|bytes| bytes == portrait)
+            || config::write_private(&icon, portrait).is_ok()
+        {
+            notification.arg("--icon").arg(icon);
+        } else {
+            notification.arg("--icon=audio-input-microphone-symbolic");
+        }
+        let clicked = notification
             .args([
                 "--app-name=Lalia",
-                "--icon=audio-input-microphone-symbolic",
                 "--action=default=Review",
                 "--wait",
                 "Dictionary suggestion",

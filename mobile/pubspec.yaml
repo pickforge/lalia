@@ -26,6 +26,7 @@ flutter:
     - assets/fonts/OFL.txt
     - assets/fonts/GFSDidot-OFL.txt
     - assets/busts/
+    - assets/branding/calliope.png
   fonts:
     - family: GFS Didot
       fonts:
