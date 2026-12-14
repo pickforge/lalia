@@ -49,8 +49,6 @@ The installer verifies the signed release manifest with `minisign` or `rsign` an
 
 Desktop releases target x86_64 Linux with AVX2, FMA and F16C. They link against the system GTK4, gtk4-layer-shell and Vulkan loader. Use a current distribution such as Arch. There is no Windows or macOS desktop build.
 
-Release builds target x86_64 CPUs with AVX2 (Intel since 2013, AMD since 2015). They link against the system GTK4, gtk4-layer-shell, and Vulkan loader, so they require a current distribution such as Arch.
-
 > **Compatibility:** The `pickscribe` command alias and `pickscribe.service` systemd alias remain supported for at least two minor releases or six months (removable no earlier than `v1.0.0`). Existing settings, keys, dictionary, history, and models in `~/.config/pickscribe` and `~/.local/share/pickscribe` stay in place. Lalia never moves or deletes them silently.
 
 To build from source instead, clone the repository and run `scripts/install.sh --from-source`. Run the same command after `git pull` to update.
@@ -64,8 +62,6 @@ A release build checks for a new version when it starts and every hour. It never
 Run `lalia uninstall --dry-run` to list the files. Finish dictation, then confirm with `lalia uninstall --yes`. This stops the user service and removes its unit, startup link, matching aliases, executable and unchanged Omarchy widget files. A custom service unit blocks removal. Settings, keys, history, dictionary, models and previous binary backups stay in place.
 
 ## AI cleanup
-
-Run `lalia update` or click "Restart to update" in the widget to install an update. Lalia checks the release signature and SHA-256 hash, swaps in the new binary, keeps the old binary as `lalia.prev`, and restarts when no dictation is running. To turn off automatic checks, set `update_check = false` in `pickscribe.toml` or export `LALIA_NO_UPDATE_CHECK=1` (legacy `PICKSCRIBE_NO_UPDATE_CHECK=1` also works). Builds from source never update themselves.
 
 To enable AI cleanup, create an Anthropic API key in the [Anthropic console](https://console.anthropic.com/). Use a dedicated key with a low spend limit. Save it to `~/.config/pickscribe/env`:
 
