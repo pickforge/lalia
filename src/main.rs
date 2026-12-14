@@ -39,7 +39,7 @@ use crate::update::Updater;
 #[command(
     name = "lalia",
     version,
-    about = "Pickforge Lalia: tap Right Alt, speak, tap again — the text lands in the focused app."
+    about = "Pickforge Lalia: tap Right Alt, speak, tap again, and paste into the focused app."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -92,7 +92,7 @@ enum Cmd {
         #[arg(long)]
         check: bool,
     },
-    /// Review the AI dictations not reviewed yet for misheard words, now.
+    /// Review unreviewed AI dictations for misheard words now.
     Review,
     /// Run a dictionary server for AI agents over MCP (stdio).
     Mcp,

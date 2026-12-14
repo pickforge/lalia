@@ -1,28 +1,27 @@
 # Pickforge Lalia 0.4.0
 
 PickScribe adopts Pickforge Studio Brand v3 ("Marble and Ember") and becomes
-**Pickforge Lalia** (`lalia`), shipping a standalone installer, signed
-self-update continuity across the rename, and refreshed desktop and Android
-surfaces.
+**Pickforge Lalia** (`lalia`), with a standalone installer, signed self-update
+continuity across the rename, and updated desktop and Android surfaces.
 
 ## Desktop
 
-- **Brand v3 ("Marble and Ember") & rename to Pickforge Lalia**: Adopted the
-  Brand v3 Plate artwork, studio Colophon, canonical Calliope portraits, GTK4
-  Presence/Plinth overlay styling, and Omarchy bar widget (`pickforge.lalia`).
-- **Seamless rename continuity**: Crate `pickforge-lalia`, binary `lalia` with
+- **Brand v3 ("Marble and Ember") and rename to Pickforge Lalia**: Adopted the
+  Brand v3 Plate artwork, studio Colophon, Calliope portraits, GTK4 Presence/Plinth
+  overlay styling, and Omarchy bar widget (`pickforge.lalia`).
+- **Rename compatibility**: Crate `pickforge-lalia`, binary `lalia` with
   `pickscribe` symlink/argv[0] compatibility shim, `lalia.service` with
-  `Alias=pickscribe.service`, automatic legacy v0.3.x binary/unit migration on
-  startup, and transition release archive preserving existing
-  `pickforge.pickscribe` Omarchy bar placements.
+  `Alias=pickscribe.service`, automatic legacy v0.3.x binary and unit migration
+  on startup, and a transition release archive that keeps existing
+  `pickforge.pickscribe` Omarchy bar placements working.
 - **Standalone installer (`scripts/install.sh`)**: POSIX installer requiring no
   `sudo`, with mandatory `minisign` signature verification and exact SHA-256
-  enforcement from the verified `update.json` manifest.
+  checks from the verified `update.json` manifest.
 
 ## Android
 
 - **Brand v3 mobile refresh**: Marble and Ember theme, GFS Didot display
-  typography, canonical Calliope launcher, splash and idle bubble icons, and `CalliopeBust` artwork.
-- **Display rename with upgrade continuity**: App display name updated to
-  **Lalia** (`pickforge_lalia` Dart package) while preserving `applicationId`
-  `dev.pickforge.pickscribe` for seamless in-place updates.
+  typography, Calliope launcher, splash and idle bubble icons, and `CalliopeBust` artwork.
+- **Display rename with in-place upgrades**: App display name updated to
+  **Lalia** (`pickforge_lalia` Dart package) while keeping `applicationId`
+  `dev.pickforge.pickscribe` for direct in-place updates.

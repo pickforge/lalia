@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// Pickforge Studio v3 ("Marble and Ember" — Pontilhado) dark palette, written by hand.
+/// Pickforge Studio v3 ("Marble and Ember", Pontilhado) dark palette, written by hand.
 abstract final class Palette {
   static const canvas = Color(0xFF0A0A0B);
   static const surface = Color(0xFF0F0F11);

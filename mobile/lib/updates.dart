@@ -104,10 +104,10 @@ class UpdateBridge {
   /// The installed version name, such as 0.3.0.
   Future<String> version() async => (await const SystemBridge().status()).version;
 
-  /// Whether the user allowed PickScribe to install apps.
+  /// Whether the user allowed Lalia to install apps.
   Future<bool> canInstall() async => await _channel.invokeMethod<bool>('canInstall') ?? false;
 
-  /// Opens the system page where the user allows PickScribe to install apps.
+  /// Opens the system page where the user allows Lalia to install apps.
   Future<void> openInstallSettings() => _channel.invokeMethod<void>('openInstallSettings');
 
   /// Hands the APK at [path] to the system installer. The result arrives through [onEnded].

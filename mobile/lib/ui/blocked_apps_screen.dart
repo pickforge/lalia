@@ -25,7 +25,7 @@ class BlockedAppsScreen extends StatelessWidget {
         builder: (context, _) {
           final blocked = system.bubble.blocked;
           if (blocked.isEmpty) {
-            return const EmptyState('The bubble shows in every app.');
+            return const EmptyState('The bubble appears in every app.');
           }
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
