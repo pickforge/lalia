@@ -1,6 +1,6 @@
 [Unit]
 Description=Pickforge Lalia dictation daemon
-Documentation=https://github.com/pickforge/pickscribe
+Documentation=https://github.com/pickforge/lalia
 PartOf=graphical-session.target
 After=graphical-session.target
 

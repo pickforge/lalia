@@ -13,7 +13,7 @@ Pickforge Lalia (formerly PickScribe) is a Linux dictation daemon with an Androi
 | History | Never | The last `history_limit` dictations, in `~/.local/share/pickscribe/history.jsonl` with mode 600. |
 | API key | Only to the Anthropic API | Read from `~/.config/pickscribe/env` or `ANTHROPIC_API_KEY`. Never logged. |
 | Settings | Never | `~/.config/pickscribe/pickscribe.toml` |
-| Update check | Release builds, at start and every hour (or manually via `lalia update --check`) | A request to `github.com/pickforge/pickscribe/releases/latest/download/update.json`. GitHub sees your IP address and a `lalia/<version>` user agent. No text, audio, or settings go with it. Set `update_check = false` or `LALIA_NO_UPDATE_CHECK=1` (legacy `PICKSCRIBE_NO_UPDATE_CHECK=1` also works) to stop automatic checks. |
+| Update check | Release builds, at start and every hour (or manually via `lalia update --check`) | Requests to `github.com/pickforge/lalia/releases/latest/download/` for `update.json` and its signature. GitHub sees your IP address and a `lalia/<version>` user agent. No text, audio, or settings go with it. Set `update_check = false` or `LALIA_NO_UPDATE_CHECK=1` (legacy `PICKSCRIBE_NO_UPDATE_CHECK=1` also works) to stop automatic checks. |
 
 AI mode opens the HTTPS connection to Anthropic when recording starts, before any text exists. This connection sends no transcript or API key.
 
