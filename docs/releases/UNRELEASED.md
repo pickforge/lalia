@@ -8,7 +8,7 @@ surfaces.
 ## Desktop
 
 - **Brand v3 ("Marble and Ember") & rename to Pickforge Lalia**: Adopted the
-  Brand v3 Plate artwork, studio Colophon, canonical Calliope portraits, GTK4
+  Brand v3 Plate artwork, studio Colophon, Calliope portraits with an orange waveform, GTK4
   Presence/Plinth overlay styling, and Omarchy bar widget (`pickforge.lalia`).
 - **Seamless rename continuity**: Crate `pickforge-lalia`, binary `lalia` with
   `pickscribe` symlink/argv[0] compatibility shim, `lalia.service` with
