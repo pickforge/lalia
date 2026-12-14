@@ -28,7 +28,7 @@ class DictionaryScreen extends StatelessWidget {
               if (entries.isEmpty)
                 const SliverFillRemaining(
                   hasScrollBody: false,
-                  child: EmptyState('Add names and terms so Whisper spells them right.'),
+                  child: EmptyState('Add names and terms so Whisper spells them accurately.'),
                 )
               else
                 SliverPadding(

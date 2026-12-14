@@ -40,7 +40,7 @@ use crate::update::Updater;
 #[command(
     name = "lalia",
     version,
-    about = "Pickforge Lalia: tap Right Alt, speak, tap again — the text lands in the focused app."
+    about = "Pickforge Lalia: tap Right Alt, speak, tap again, and paste into the focused app."
 )]
 struct Cli {
     #[command(subcommand)]

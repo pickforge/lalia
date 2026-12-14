@@ -228,7 +228,7 @@ class _SpeedTestScreenState extends State<SpeedTestScreen> {
           const SizedBox(height: 10),
           OutlinedButton(
             onPressed: !ready || _busy || _listening ? null : _runSample,
-            child: const Text('Test the English sample'),
+            child: const Text('Test English sample'),
           ),
           if (_busy)
             const Padding(padding: EdgeInsets.only(top: 16), child: LinearProgressIndicator()),

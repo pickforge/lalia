@@ -47,9 +47,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
               SliverFillRemaining(
                 hasScrollBody: false,
                 child: EmptyState(
-                  services.history.items.isEmpty
-                      ? 'Your dictations show up here.'
-                      : 'Nothing matches.',
+                  services.history.items.isEmpty ? 'Your dictations appear here.' : 'No matches.',
                 ),
               )
             else
