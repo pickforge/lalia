@@ -83,17 +83,17 @@ Panel {
       ctx.lineTo(6.6, 8)
       ctx.lineTo(4.5, 7.4)
       ctx.closePath()
-      ctx.moveTo(15.1, 12.5)
-      ctx.arc(12.5, 12.5, 2.6, 0, Math.PI * 2)
+      ctx.moveTo(16.45, 12.5)
+      ctx.arc(12.5, 12.5, 3.95, 0, Math.PI * 2)
       ctx.fill()
 
       ctx.globalCompositeOperation = "source-over"
       if (showEmber) {
         ctx.globalAlpha = emberOpacity
         ctx.fillStyle = emberColor
-        ctx.beginPath()
-        ctx.arc(12.5, 12.5, 1.5, 0, Math.PI * 2)
-        ctx.fill()
+        ctx.fillRect(10, 11, 1, 3)
+        ctx.fillRect(12, 10, 1, 5)
+        ctx.fillRect(14, 12, 1, 2)
       }
       ctx.restore()
     }
@@ -409,7 +409,7 @@ Panel {
 
   // ---------------------------------------------------------------- bar icon
 
-  // Default is the Calliope icon. While listening, its ember pulses; while thinking,
+  // Default is the Calliope icon. While listening, its waveform pulses; while thinking,
   // it breathes slowly. Offline dims the mark.
   property real pulse: 1.0
 

@@ -120,6 +120,22 @@ pub fn request_update() -> Result<Option<String>> {
     Ok(Some(line.trim().to_string()))
 }
 
+/// Refuse to stop the service during recording, transcription or a pending restart.
+pub fn check_idle() -> Result<()> {
+    let Ok(mut stream) = connect() else {
+        return Ok(());
+    };
+    stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+    writeln!(stream, "{WATCH}")?;
+    let mut line = String::new();
+    BufReader::new(stream).read_line(&mut line)?;
+    let status: serde_json::Value = serde_json::from_str(&line)?;
+    if status["state"] != "idle" || status["update"]["installed"] == true {
+        bail!("Lalia is busy. Wait for dictation or the update to finish and try again");
+    }
+    Ok(())
+}
+
 /// Prints the daemon's status snapshots as JSON lines until it stops, or only the current
 /// one with `once`.
 pub fn watch(once: bool) -> Result<()> {
@@ -205,10 +221,9 @@ mod tests {
 
     #[test]
     fn instance_lock_prevents_replacing_the_live_socket() {
-        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("target")
-            .join(format!("control-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        // Long worktree paths can exceed the Unix socket address limit.
+        let dir = std::env::temp_dir().join(format!("lalia-control-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
         let path = dir.join("test.sock");
         let (listener, lock) = bind(&path).unwrap();
         assert!(bind(&path).is_err());

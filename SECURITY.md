@@ -12,8 +12,8 @@ Pickforge Lalia (formerly PickScribe) is a Linux dictation daemon with an Androi
 | AI dictations (review) | Every `review_every` AI dictations | Sent again with words Whisper was unsure about to catch misheard terms. Raw dictations are never reviewed. Set `review_every = 0` to disable reviews. |
 | History | Never | Stores the last `history_limit` dictations in `~/.local/share/pickscribe/history.jsonl` with mode 600. |
 | API key | Only to the Anthropic API | Read from `~/.config/pickscribe/env` or `ANTHROPIC_API_KEY`. Never logged. |
-| Settings | Never | Stored in `~/.config/pickscribe/pickscribe.toml`. |
-| Update check | Release builds, at startup and every hour (or manually via `lalia update --check`) | Requests `github.com/pickforge/pickscribe/releases/latest/download/update.json`. GitHub sees your IP address and a `lalia/<version>` user agent. No text, audio, or settings accompany the request. Set `update_check = false` or `LALIA_NO_UPDATE_CHECK=1` (legacy `PICKSCRIBE_NO_UPDATE_CHECK=1` also works) to stop automatic checks. |
+| Settings | Never | `~/.config/pickscribe/pickscribe.toml` |
+| Update check | Release builds, at start and every hour (or manually via `lalia update --check`) | Requests to `github.com/pickforge/lalia/releases/latest/download/` for `update.json` and its signature. GitHub sees your IP address and a `lalia/<version>` user agent. No text, audio, or settings go with it. Set `update_check = false` or `LALIA_NO_UPDATE_CHECK=1` (legacy `PICKSCRIBE_NO_UPDATE_CHECK=1` also works) to stop automatic checks. |
 
 In AI mode, Lalia opens the HTTPS connection to Anthropic when recording starts, before any text exists. This connection sends no transcript or API key.
 

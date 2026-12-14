@@ -31,7 +31,7 @@ Lalia requires Wayland with wlr-layer-shell support, such as Hyprland, other wlr
 On Arch Linux:
 
 ```bash
-sudo pacman -S --needed rust cmake clang shaderc vulkan-headers vulkan-icd-loader gtk4 gtk4-layer-shell pipewire alsa-lib wl-clipboard wtype
+sudo pacman -S --needed rust cmake clang shaderc vulkan-headers vulkan-icd-loader gtk4 gtk4-layer-shell pipewire alsa-lib wl-clipboard wtype minisign libnotify
 sudo usermod -aG input "$USER"
 ```
 
@@ -45,7 +45,9 @@ You also need a Vulkan driver for your GPU, such as `vulkan-radeon` for AMD.
 curl -fsSL https://pickforge.dev/lalia/install.sh | sh
 ```
 
-The install script runs without `sudo`. It requires `minisign` or `rsign` to verify the signature in `update.json.minisig`. It downloads the latest release and verifies its SHA-256 hash against `update.json`. Next, it downloads the Whisper `large-v3-turbo` model (1.6 GB) and verifies its SHA-256 hash. It installs `~/.local/bin/lalia` with a `~/.local/bin/pickscribe` compatibility symlink, then starts the `lalia` systemd user service with `pickscribe.service` as a unit alias.
+The installer verifies the signed release manifest with `minisign` or `rsign` and checks the Linux download against its SHA-256. It downloads the Whisper large-v3-turbo model once (1.6 GB) and checks its SHA-256. It installs `~/.local/bin/lalia`, creates the `pickscribe` alias and starts `lalia.service` through your systemd user manager. It never needs `sudo`.
+
+Desktop releases target x86_64 Linux with AVX2, FMA and F16C. They link against the system GTK4, gtk4-layer-shell and Vulkan loader. Use a current distribution such as Arch. There is no Windows or macOS desktop build.
 
 Release builds target x86_64 CPUs with AVX2 (Intel since 2013, AMD since 2015). They link against the system GTK4, gtk4-layer-shell, and Vulkan loader, so they require a current distribution such as Arch.
 
@@ -55,7 +57,13 @@ To build from source instead, clone the repository and run `scripts/install.sh -
 
 ## Updates
 
-Release builds check for updates at startup and every hour. Lalia never downloads an update on its own. When a newer release exists, `lalia status`, `lalia update --check`, and the Omarchy bar widget report it.
+A release build checks for a new version when it starts and every hour. It never downloads one on its own. When a new version appears, Lalia sends a desktop notification if `notify-send` is available. The Omarchy widget and `lalia status` show the available version. Use `lalia update --check` for a manual check. Run `lalia update`, or use "Restart to update" in the widget. Lalia checks the release signature and the SHA-256 of the download, replaces the binary, keeps the old one as `lalia.prev`, and restarts when no dictation is running. Set `update_check = false` in `pickscribe.toml`, or `LALIA_NO_UPDATE_CHECK=1` (legacy `PICKSCRIBE_NO_UPDATE_CHECK=1` also works), to turn the check off. Builds from source never update themselves.
+
+## Uninstall
+
+Run `lalia uninstall --dry-run` to list the files. Finish dictation, then confirm with `lalia uninstall --yes`. This stops the user service and removes its unit, startup link, matching aliases, executable and unchanged Omarchy widget files. A custom service unit blocks removal. Settings, keys, history, dictionary, models and previous binary backups stay in place.
+
+## AI cleanup
 
 Run `lalia update` or click "Restart to update" in the widget to install an update. Lalia checks the release signature and SHA-256 hash, swaps in the new binary, keeps the old binary as `lalia.prev`, and restarts when no dictation is running. To turn off automatic checks, set `update_check = false` in `pickscribe.toml` or export `LALIA_NO_UPDATE_CHECK=1` (legacy `PICKSCRIBE_NO_UPDATE_CHECK=1` also works). Builds from source never update themselves.
 
@@ -159,6 +167,7 @@ lalia clean [--effort low] < t.txt  # clean a transcript from stdin
 lalia status                  # the daemon state as one JSON line
 lalia watch                   # the same, live, one line per change
 lalia update [--check]        # check for or install a new signed release and restart
+lalia uninstall [--dry-run | --yes]  # preview or confirm removal and keep user data
 ```
 
 Use `toggle` and `cancel` to bind other shortcuts in your compositor. View logs in the journal with `journalctl --user -u lalia`.

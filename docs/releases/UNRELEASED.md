@@ -6,10 +6,10 @@ continuity across the rename, and updated desktop and Android surfaces.
 
 ## Desktop
 
-- **Brand v3 ("Marble and Ember") and rename to Pickforge Lalia**: Adopted the
-  Brand v3 Plate artwork, studio Colophon, Calliope portraits, GTK4 Presence/Plinth
-  overlay styling, and Omarchy bar widget (`pickforge.lalia`).
-- **Rename compatibility**: Crate `pickforge-lalia`, binary `lalia` with
+- **Brand v3 ("Marble and Ember") & rename to Pickforge Lalia**: Adopted the
+  Brand v3 Plate artwork, studio Colophon, Calliope portraits with an orange waveform, GTK4
+  Presence/Plinth overlay styling, and Omarchy bar widget (`pickforge.lalia`).
+- **Seamless rename continuity**: Crate `pickforge-lalia`, binary `lalia` with
   `pickscribe` symlink/argv[0] compatibility shim, `lalia.service` with
   `Alias=pickscribe.service`, automatic legacy v0.3.x binary and unit migration
   on startup, and a transition release archive that keeps existing

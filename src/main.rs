@@ -14,6 +14,7 @@ mod pipeline;
 mod review;
 mod status;
 mod transcribe;
+mod uninstall;
 mod update;
 
 use std::io::Read;
@@ -92,7 +93,16 @@ enum Cmd {
         #[arg(long)]
         check: bool,
     },
-    /// Review unreviewed AI dictations for misheard words now.
+    /// Stop and remove this user installation. Keep settings, history, models and backups.
+    Uninstall {
+        /// List the files without stopping the service or removing anything.
+        #[arg(long, conflicts_with = "yes")]
+        dry_run: bool,
+        /// Confirm removal of the listed program files and service.
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Review the AI dictations not reviewed yet for misheard words, now.
     Review,
     /// Run a dictionary server for AI agents over MCP (stdio).
     Mcp,
@@ -194,6 +204,7 @@ fn run(cli: Cli) -> Result<()> {
                 update::command()
             }
         }
+        Cmd::Uninstall { dry_run, yes } => uninstall::command(dry_run, yes),
         Cmd::Review => review_now(),
         Cmd::Mcp => mcp::serve(),
         Cmd::Transcribe { path, clean } => transcribe_file(&path, clean),
