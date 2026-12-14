@@ -38,6 +38,6 @@ M494 389 c-2 -4 -5 -9 -6 -11 -2 -2 -3 -4 -3 -11 -2 -23 -14 -48 -28 -59 -7
 -32 -80 -9 l-7 5 0 -6 c-6 -46 52 -74 84 -39 l5 5 9 0 c44 0 74 50 56 93 -4 8
 -10 16 -18 24 -7 8 -7 8 2 4 9 -4 22 -17 26 -26 3 -7 3 -7 7 0 12 28 -5 63
 -35 74 -4 1 -7 2 -8 2 0 0 -2 -3 -4 -7z"/>
-  <circle cx="50" cy="51.5" r="7.5" fill="#0A0A0B"/>
-  <circle cx="50" cy="51.5" r="4.75" fill="#FF7A1A"/>
+  <circle cx="49.5" cy="50.75" r="10" fill="#0A0A0B"/>
+  <path id="waveform" transform="translate(49.5 50.75) scale(0.625 0.625)" fill="none" stroke="#FF7A1A" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round" d="M-10 -2.35v4.7 M-5 -6.85v13.7 M0 -10.35v20.7 M5 -5.35v10.7 M10 -2.35v4.7"/>
 </svg>
