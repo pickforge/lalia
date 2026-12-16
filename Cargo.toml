@@ -29,6 +29,7 @@ hound = "3"
 libc = "0.2"
 liblzma = { version = "0.4", features = ["static"] }
 minisign-verify = "0.3"
+pickforge-cli-ui = { git = "https://github.com/pickforge/pickforge-platform.git", rev = "c4a883edee3f4abc329d733bdd2587d1401be683" }
 pickforge-ui-tokens = { git = "https://github.com/pickforge/pickforge-platform.git", rev = "97497438f04d582b9c78fdc0726eaa0fef3f06cf" }
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls"] }
 semver = "1"
