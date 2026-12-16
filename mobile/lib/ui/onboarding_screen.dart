@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:pickforge_brand/pickforge_brand.dart';
 
 import '../models.dart';
 import '../services.dart';
@@ -27,40 +28,12 @@ class OnboardingScreen extends StatelessWidget {
             final status = services.system.status;
             final current = modelById(services.settings.settings.model);
             final hasModel = current != null && services.models.isDownloaded(current);
-            final progress = services.models.progressOf(recommendedModel);
-            final error = services.models.errorOf(recommendedModel);
             final ready = status.microphone && status.service && hasModel;
             final bustState = ready ? CalliopeState.idle : CalliopeState.needsYou;
             return ListView(
               padding: const EdgeInsets.fromLTRB(18, 20, 18, 24),
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    CalliopeBust(state: bustState, width: 100, height: 120),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('Set up Lalia', style: Theme.of(context).textTheme.headlineMedium),
-                            const SizedBox(height: 6),
-                            Text(
-                              bustState.label,
-                              style: TextStyle(
-                                fontFamily: mono,
-                                fontSize: 11,
-                                color: bustState.labelColor,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                _header(context, bustState),
                 const SizedBox(height: 24),
                 _Step(
                   number: 1,
@@ -80,23 +53,14 @@ class OnboardingScreen extends StatelessWidget {
                 _Step(
                   number: 3,
                   title: 'Download a model',
-                  detail: hasModel
-                      ? current.name
-                      : '${recommendedModel.name}, ${recommendedModel.size}. Use Wi-Fi.',
+                  detail: hasModel ? current.name : '${recommendedModel.size}. Use Wi-Fi.',
                   done: hasModel,
-                  action: 'Download',
-                  busy: progress != null,
-                  onPressed: () => downloadAndUse(services, recommendedModel),
-                  footer: progress != null
-                      ? LinearProgressIndicator(value: progress)
-                      : error != null
-                      ? Text(error, style: const TextStyle(color: Palette.danger, fontSize: 13))
-                      : null,
+                  footer: ModelDownload(model: recommendedModel),
                 ),
                 const SizedBox(height: 20),
-                FilledButton(
+                ForgeButton(
+                  label: 'Done',
                   onPressed: ready ? () => _finish(context, services) : null,
-                  child: const Text('Done'),
                 ),
                 if (first && !ready) ...[
                   const SizedBox(height: 8),
@@ -113,6 +77,30 @@ class OnboardingScreen extends StatelessWidget {
     );
   }
 
+  Widget _header(BuildContext context, CalliopeState bustState) => Row(
+    crossAxisAlignment: CrossAxisAlignment.end,
+    children: [
+      CalliopeBust(state: bustState, width: 100, height: 120),
+      const SizedBox(width: 16),
+      Expanded(
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Set up Lalia', style: Theme.of(context).textTheme.headlineMedium),
+              const SizedBox(height: 6),
+              Text(
+                bustState.label,
+                style: TextStyle(fontFamily: mono, fontSize: 11, color: bustState.labelColor),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ],
+  );
+
   void _finish(BuildContext context, Services services) {
     if (first) {
       services.finishOnboarding();
@@ -127,10 +115,9 @@ class _Step extends StatelessWidget {
     required this.number,
     required this.title,
     required this.done,
-    required this.action,
-    required this.onPressed,
+    this.action,
+    this.onPressed,
     this.detail,
-    this.busy = false,
     this.footer,
   });
 
@@ -138,9 +125,8 @@ class _Step extends StatelessWidget {
   final String title;
   final String? detail;
   final bool done;
-  final String action;
-  final VoidCallback onPressed;
-  final bool busy;
+  final String? action;
+  final VoidCallback? onPressed;
   final Widget? footer;
 
   @override
@@ -156,7 +142,7 @@ class _Step extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
+                    duration: forgeDuration(context, ForgeMotion.state),
                     width: 32,
                     height: 32,
                     alignment: Alignment.center,
@@ -175,11 +161,17 @@ class _Step extends StatelessWidget {
                 ],
               ),
               if (footer != null && !done)
-                Padding(padding: const EdgeInsets.fromLTRB(46, 14, 4, 0), child: footer),
-              if (!done)
+                Padding(
+                  padding: const EdgeInsets.only(top: ForgeSpacing.sm),
+                  child: footer,
+                ),
+              if (!done && action != null)
                 Padding(
                   padding: const EdgeInsets.only(left: 46, top: 14),
-                  child: _StepButton(label: action, onPressed: busy ? null : onPressed),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: ForgeButton(label: action!, onPressed: onPressed),
+                  ),
                 ),
             ],
           ),
@@ -214,25 +206,6 @@ class _StepTitle extends StatelessWidget {
           Text(detail!, style: const TextStyle(fontSize: 13, color: Palette.muted, height: 1.35)),
         ],
       ],
-    );
-  }
-}
-
-class _StepButton extends StatelessWidget {
-  const _StepButton({required this.label, required this.onPressed});
-
-  final String label;
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: FilledButton(
-        style: FilledButton.styleFrom(minimumSize: const Size(0, 42)),
-        onPressed: onPressed,
-        child: Text(label),
-      ),
     );
   }
 }

@@ -65,4 +65,26 @@ class BubblePlacementTest {
         assertEquals(10, placement.y(size, tiny))
         assertEquals(10, BubblePlacement(right = true, fraction = 1f).x(size, tiny))
     }
+
+    @Test
+    fun captionFollowsTheKeyboardOrUsesTheWiderSide() {
+        val left = Area(10, 500, 110, 600)
+        val right = Area(890, 500, 990, 600)
+        val open = CaptionPlacement(phone, left, keyboardTop = 1400, gap = 10)
+        assertEquals(400 to 1350, open.position(200, 40))
+        assertEquals(120 to 530, CaptionPlacement(phone, left, null, 10).position(200, 40))
+        assertEquals(680 to 530, CaptionPlacement(phone, right, null, 10).position(200, 40))
+        assertEquals(280, open.limit(280))
+        assertEquals(440, CaptionPlacement(phone, Area(460, 0, 560, 100), null, 10).limit(500))
+    }
+
+    @Test
+    fun retargetFromVisibleWidthUnlessMotionIsReduced() {
+        assertEquals(170, captionStart(170, 280, 280, false))
+        assertEquals(210, captionStart(210, 120, 280, false))
+        assertEquals(120, captionStart(210, 120, 280, true))
+        assertEquals(140, captionStart(210, 120, 140, false))
+        assertEquals("…last words", captionTail("first last words", 12))
+        assertEquals("oversized", captionTail("an oversized", 4))
+    }
 }

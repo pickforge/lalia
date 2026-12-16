@@ -272,6 +272,15 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.3.0"
+  pickforge_brand:
+    dependency: "direct main"
+    description:
+      path: "packages/flutter_brand"
+      ref: "8723b77d0601d27aef4b5bae9158ebbbad2ccb44"
+      resolved-ref: "8723b77d0601d27aef4b5bae9158ebbbad2ccb44"
+      url: "https://github.com/pickforge/pickforge-platform.git"
+    source: git
+    version: "0.1.0"
   platform:
     dependency: transitive
     description:
@@ -453,6 +462,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.4.0"
+  visibility_detector:
+    dependency: transitive
+    description:
+      name: visibility_detector
+      sha256: dd5cc11e13494f432d15939c3aa8ae76844c42b723398643ce9addb88a5ed420
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.4.0+2"
   vm_service:
     dependency: transitive
     description:

@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:pickforge_brand/pickforge_brand.dart';
 
 import '../models.dart';
 import '../services.dart';
-import 'theme.dart';
+import 'calliope_bust.dart';
 import 'widgets.dart';
 
 class ModelsScreen extends StatelessWidget {
@@ -29,6 +31,41 @@ Future<void> downloadAndUse(Services services, SpeechModel model) async {
   }
 }
 
+Future<bool> _confirmModel(BuildContext context, SpeechModel model, {bool delete = false}) async {
+  final action = delete ? 'Delete' : 'Download';
+  final result = await ForgePanel.show<bool>(
+    context,
+    builder: (panel) => Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const CalliopeBust(state: CalliopeState.needsYou, width: 80, height: 96),
+        Text('$action ${model.name}?', style: Theme.of(panel).textTheme.titleLarge),
+        const SizedBox(height: ForgeSpacing.sm),
+        Text(
+          delete
+              ? 'This frees ${model.size}. You can download it again later.'
+              : '${model.size}. Use Wi-Fi to avoid mobile data charges.',
+        ),
+        const SizedBox(height: ForgeSpacing.lg),
+        Wrap(
+          spacing: ForgeSpacing.sm,
+          runSpacing: ForgeSpacing.sm,
+          children: [
+            ForgeButton(
+              label: 'Cancel',
+              autofocus: true,
+              style: ForgeButtonStyle.secondary,
+              onPressed: () => Navigator.pop(panel, false),
+            ),
+            ForgeButton(label: action, onPressed: () => Navigator.pop(panel, true)),
+          ],
+        ),
+      ],
+    ),
+  );
+  return result == true;
+}
+
 class _ModelCard extends StatelessWidget {
   const _ModelCard({required this.model});
 
@@ -40,205 +77,160 @@ class _ModelCard extends StatelessWidget {
     return ListenableBuilder(
       listenable: Listenable.merge([services.models, services.settings]),
       builder: (context, _) {
-        final manager = services.models;
-        final downloaded = manager.isDownloaded(model);
-        final progress = manager.progressOf(model);
-        final error = manager.errorOf(model);
+        final downloaded = services.models.isDownloaded(model);
         final selected = downloaded && services.settings.settings.model == model.id;
         return Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Material(
-            color: selected ? Palette.emberWash : Palette.surface,
-            clipBehavior: Clip.antiAlias,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(20),
-              side: BorderSide(color: selected ? Palette.ember : Palette.border),
-            ),
-            child: InkWell(
-              onTap: downloaded && !selected
-                  ? () => services.settings.update(
-                      services.settings.settings.copyWith(model: model.id),
-                    )
-                  : null,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
-                child: _ModelDetails(
-                  model: model,
-                  downloaded: downloaded,
-                  selected: selected,
-                  progress: progress,
-                  error: error,
+          padding: const EdgeInsets.only(bottom: ForgeSpacing.sm),
+          child: SurfaceCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (!downloaded)
+                  ModelDownload(model: model)
+                else
+                  ForgeModelRow(
+                    title: model.name,
+                    state: selected ? ForgeModelState.selected : ForgeModelState.available,
+                    actionLabel: selected ? 'Selected' : 'Use',
+                    onAction: selected
+                        ? null
+                        : () => services.settings.update(
+                            services.settings.settings.copyWith(model: model.id),
+                          ),
+                    leading: IconButton(
+                      tooltip: 'Delete',
+                      icon: const Icon(Icons.delete_outline_rounded),
+                      onPressed: () => _confirmDelete(context, services),
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    ForgeSpacing.md,
+                    0,
+                    ForgeSpacing.md,
+                    ForgeSpacing.md,
+                  ),
+                  child: Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: ForgeSpacing.md,
+                    runSpacing: ForgeSpacing.sm,
+                    children: [
+                      Text(model.size, style: ForgeTheme.stateLabel),
+                      Meter(label: 'Speed', value: model.speed),
+                      Meter(label: 'Accuracy', value: model.accuracy),
+                      if (model == recommendedModel) const Tag('Recommended'),
+                    ],
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
         );
       },
     );
   }
-}
-
-class _ModelDetails extends StatelessWidget {
-  const _ModelDetails({
-    required this.model,
-    required this.downloaded,
-    required this.selected,
-    required this.progress,
-    required this.error,
-  });
-
-  final SpeechModel model;
-  final bool downloaded;
-  final bool selected;
-  final double? progress;
-  final String? error;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Icon(
-              selected ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
-              color: selected ? Palette.ember : (downloaded ? Palette.muted : Palette.raised),
-              size: 22,
-            ),
-            const SizedBox(width: 12),
-            Expanded(child: _ModelName(model: model)),
-            _Actions(model: model, downloaded: downloaded, downloading: progress != null),
-          ],
-        ),
-        Padding(
-          padding: const EdgeInsets.only(left: 34, top: 10),
-          child: Wrap(
-            spacing: 16,
-            runSpacing: 6,
-            children: [
-              Meter(label: 'Speed', value: model.speed),
-              Meter(label: 'Accuracy', value: model.accuracy),
-            ],
-          ),
-        ),
-        if (progress != null) _DownloadProgress(progress: progress!),
-        if (error != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(34, 10, 8, 0),
-            child: Text(error!, style: const TextStyle(color: Palette.danger, fontSize: 13)),
-          ),
-      ],
-    );
-  }
-}
-
-class _ModelName extends StatelessWidget {
-  const _ModelName({required this.model});
-
-  final SpeechModel model;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(model.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 4),
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(
-              model.size,
-              style: const TextStyle(fontFamily: mono, fontSize: 12.5, color: Palette.muted),
-            ),
-            if (model == recommendedModel) const Tag('Recommended'),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-class _DownloadProgress extends StatelessWidget {
-  const _DownloadProgress({required this.progress});
-
-  final double progress;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(34, 14, 8, 2),
-      child: Row(
-        children: [
-          Expanded(child: LinearProgressIndicator(value: progress)),
-          const SizedBox(width: 12),
-          Text(
-            '${(progress * 100).floor()}%',
-            style: const TextStyle(fontFamily: mono, fontSize: 12, color: Palette.muted),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Actions extends StatelessWidget {
-  const _Actions({required this.model, required this.downloaded, required this.downloading});
-
-  final SpeechModel model;
-  final bool downloaded;
-  final bool downloading;
-
-  @override
-  Widget build(BuildContext context) {
-    final services = ServicesScope.of(context);
-    if (downloading) {
-      return IconButton(
-        tooltip: 'Stop download',
-        icon: const Icon(Icons.close_rounded),
-        onPressed: () => services.models.cancel(model),
-      );
-    }
-    if (!downloaded) {
-      return IconButton(
-        tooltip: 'Download',
-        icon: const Icon(Icons.download_rounded, color: Palette.ember),
-        onPressed: () => downloadAndUse(services, model),
-      );
-    }
-    return PopupMenuButton<void>(
-      tooltip: 'More',
-      icon: const Icon(Icons.more_vert_rounded, color: Palette.muted),
-      color: Palette.raised,
-      itemBuilder: (context) => [
-        PopupMenuItem(onTap: () => _confirmDelete(context, services), child: const Text('Delete')),
-      ],
-    );
-  }
 
   Future<void> _confirmDelete(BuildContext context, Services services) async {
-    final delete = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Delete ${model.name}?'),
-        content: Text('This frees ${model.size}. You can download it again later.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: Palette.danger),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-    if (delete != true) return;
+    if (!await _confirmModel(context, model, delete: true)) return;
     // A dictation in progress may still load these files.
     await services.pipeline.settled();
     await services.models.delete(model);
     // Frees the model if it was loaded.
     services.pipeline.warm();
+  }
+}
+
+/// The same download control stays mounted through setup, progress and retry.
+class ModelDownload extends StatefulWidget {
+  const ModelDownload({super.key, required this.model});
+
+  final SpeechModel model;
+
+  @override
+  State<ModelDownload> createState() => _ModelDownloadState();
+}
+
+class _ModelDownloadState extends State<ModelDownload> {
+  final action = FocusNode();
+
+  @override
+  void dispose() {
+    action.dispose();
+    super.dispose();
+  }
+
+  Future<void> start(Services services) async {
+    final model = widget.model;
+    action.requestFocus();
+    if (services.models.errorOf(model) == null && !models.any(services.models.isDownloaded)) {
+      final confirmed = await _confirmModel(context, model);
+      if (!mounted) return;
+      action.requestFocus();
+      if (!confirmed) return;
+    }
+    await downloadAndUse(services, model);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final services = ServicesScope.of(context);
+    final model = widget.model;
+    final progress = services.models.progressOf(model);
+    final error = services.models.errorOf(model);
+    void cancel() => services.models.cancel(model);
+    final (label, icon) = switch ((progress, error)) {
+      (double _, _) => ('Cancel', Icons.close_rounded),
+      (_, String _) => ('Retry', Icons.refresh_rounded),
+      _ => ('Download', Icons.download_rounded),
+    };
+    return CallbackShortcuts(
+      bindings: {if (progress != null) const SingleActivator(LogicalKeyboardKey.escape): cancel},
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: ForgeSpacing.md, vertical: ForgeSpacing.sm),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(model.name, style: Theme.of(context).textTheme.titleMedium),
+                  Semantics(
+                    liveRegion: error != null,
+                    child: Text(
+                      error ?? (progress == null ? label : '${(progress * 100).floor()}%'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ForgeTheme.stateLabel.copyWith(
+                        color: error == null ? ForgeColors.muted : ForgeColors.ember,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: ForgeSpacing.xs),
+                  Visibility(
+                    visible: progress != null,
+                    maintainSize: true,
+                    maintainState: true,
+                    maintainAnimation: true,
+                    child: ForgeProgress(value: progress?.clamp(0, 1) ?? 0),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: ForgeSpacing.sm),
+            Tooltip(
+              message: label,
+              excludeFromSemantics: true,
+              child: ForgeButton(
+                style: ForgeButtonStyle.circle,
+                label: label,
+                icon: Icon(icon),
+                focusNode: action,
+                onPressed: progress != null ? cancel : () => start(services),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:pickforge_brand/pickforge_brand.dart';
 
 import '../history.dart';
 import '../models.dart';
@@ -34,7 +37,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
       listenable: Listenable.merge([services.history, _query]),
       builder: (context, _) {
         final query = _query.text.trim().toLowerCase();
-        final items = services.history.items
+        final history = services.history.items;
+        final items = history
             .where((item) => query.isEmpty || item.text.toLowerCase().contains(query))
             .toList();
         return CustomScrollView(
@@ -46,9 +50,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
             if (items.isEmpty)
               SliverFillRemaining(
                 hasScrollBody: false,
-                child: EmptyState(
-                  services.history.items.isEmpty ? 'Your dictations appear here.' : 'No matches.',
-                ),
+                child: EmptyState(history.isEmpty ? 'Your dictations appear here.' : 'No matches.'),
               )
             else
               SliverPadding(
@@ -69,7 +71,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                               style: Theme.of(context).textTheme.labelSmall,
                             ),
                           ),
-                        _HistoryTile(item: item),
+                        _HistoryTile(item: item, latest: item.id == history.first.id),
                       ],
                     );
                   },
@@ -157,8 +159,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
 }
 
 class _HistoryTile extends StatelessWidget {
-  const _HistoryTile({required this.item});
+  const _HistoryTile({required this.item, required this.latest});
 
+  final bool latest;
   final HistoryItem item;
 
   @override
@@ -183,18 +186,21 @@ class _HistoryTile extends StatelessWidget {
             onTap: () => _showDetails(context, item),
             onLongPress: () => _copy(context, item.text),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+              padding: const EdgeInsets.symmetric(
+                horizontal: ForgeSpacing.lg,
+                vertical: ForgeSpacing.sm,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
                     item.text,
-                    maxLines: 4,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 15.5, height: 1.45),
                   ),
-                  const SizedBox(height: 10),
-                  _Meta(item: item),
+                  const SizedBox(height: ForgeSpacing.xs),
+                  _Meta(item: item, latest: latest),
                 ],
               ),
             ),
@@ -205,9 +211,61 @@ class _HistoryTile extends StatelessWidget {
   }
 }
 
-class _Meta extends StatelessWidget {
-  const _Meta({required this.item});
+class _LatestCopy extends StatefulWidget {
+  const _LatestCopy(this.text);
 
+  final String text;
+
+  @override
+  State<_LatestCopy> createState() => _LatestCopyState();
+}
+
+class _LatestCopyState extends State<_LatestCopy> {
+  Timer? feedback;
+
+  @override
+  void dispose() {
+    feedback?.cancel();
+    super.dispose();
+  }
+
+  Future<void> copy() async {
+    await Clipboard.setData(ClipboardData(text: widget.text));
+    if (!mounted) return;
+    feedback?.cancel();
+    setState(() {
+      feedback = Timer(const Duration(milliseconds: 1400), () => setState(() => feedback = null));
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final copied = feedback != null;
+    final label = copied ? 'Copied' : 'Copy';
+    return Semantics(
+      liveRegion: true,
+      child: Tooltip(
+        message: label,
+        excludeFromSemantics: true,
+        child: ForgeButton(
+          label: label,
+          style: ForgeButtonStyle.circle,
+          icon: Icon(
+            copied ? Icons.check_rounded : Icons.copy_rounded,
+            color: copied ? ForgeColors.ember : ForgeColors.marble,
+            size: 20,
+          ),
+          onPressed: copy,
+        ),
+      ),
+    );
+  }
+}
+
+class _Meta extends StatelessWidget {
+  const _Meta({required this.item, required this.latest});
+
+  final bool latest;
   final HistoryItem item;
 
   @override
@@ -226,11 +284,14 @@ class _Meta extends StatelessWidget {
             children: [
               AppIcon(item.app!, size: 16),
               const SizedBox(width: 8),
-              ListenableBuilder(
-                listenable: system,
-                builder: (context, _) => Text(
-                  system.app(item.app!)?.name ?? '',
-                  style: const TextStyle(fontSize: 12.5, color: Palette.muted),
+              Flexible(
+                child: ListenableBuilder(
+                  listenable: system,
+                  builder: (context, _) => Text(
+                    system.app(item.app!)?.name ?? '',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12.5, color: Palette.muted),
+                  ),
                 ),
               ),
             ],
@@ -238,6 +299,7 @@ class _Meta extends StatelessWidget {
         Text(clock(item.at), style: meta),
         Text(seconds(item.audioMs), style: meta),
         if (item.delivered == false) const Tag('Not inserted'),
+        if (latest) _LatestCopy(item.text),
       ],
     );
   }

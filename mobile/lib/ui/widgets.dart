@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:pickforge_brand/pickforge_brand.dart';
 
 import '../services.dart';
 import 'calliope_bust.dart';
@@ -75,7 +76,7 @@ class SurfaceCard extends StatelessWidget {
     return Material(
       color: color,
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(ForgeRadii.card)),
       child: child,
     );
   }
@@ -292,7 +293,7 @@ class Tag extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(ForgeRadii.pill),
       ),
       child: Text(
         text,
