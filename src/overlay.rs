@@ -463,12 +463,12 @@ fn step_pill_spring(view: &mut View, dt: f64) {
 
 fn step_visual_width(view: &mut View, dt: f64) {
     let target = view.ribbon.target_text_width;
-    if view.reduced_motion {
+    if view.reduced_motion || target <= view.ribbon.visual_text_width {
         view.ribbon.visual_text_width = target;
         return;
     }
     let diff = target - view.ribbon.visual_text_width;
-    if diff.abs() < 0.25 {
+    if diff < 0.25 {
         view.ribbon.visual_text_width = target;
     } else {
         let ease = 1.0 - (-12.5 * dt).exp();
@@ -741,27 +741,81 @@ fn normalize_ribbon_text(raw: &str) -> String {
 struct StreamPatch {
     dropped_chars: usize,
     kept_prefix: usize,
+    matched: bool,
+}
+
+fn lower_chars(text: &str) -> Vec<char> {
+    text.chars()
+        .map(|c| c.to_lowercase().next().unwrap_or(c))
+        .collect()
+}
+
+fn find_anchor_shift(prev: &[char], next: &[char], min_overlap: usize) -> Option<StreamPatch> {
+    const ANCHOR_LEN: usize = 16;
+    if prev.len() < ANCHOR_LEN || next.len() < ANCHOR_LEN {
+        return None;
+    }
+    for &anchor_at in &[0usize, 12, 28, 48] {
+        if anchor_at + ANCHOR_LEN > next.len() {
+            break;
+        }
+        if let Some(patch) = match_anchor_at(prev, next, anchor_at, min_overlap) {
+            return Some(patch);
+        }
+    }
+    None
+}
+
+fn match_anchor_at(
+    prev: &[char],
+    next: &[char],
+    anchor_at: usize,
+    min_overlap: usize,
+) -> Option<StreamPatch> {
+    const ANCHOR_LEN: usize = 16;
+    let needle = &next[anchor_at..anchor_at + ANCHOR_LEN];
+    let pos =
+        (anchor_at + 1..=prev.len() - ANCHOR_LEN).find(|&p| &prev[p..p + ANCHOR_LEN] == needle)?;
+    let shift = pos - anchor_at;
+    let tail = prev[pos + ANCHOR_LEN..]
+        .iter()
+        .zip(&next[anchor_at + ANCHOR_LEN..])
+        .take_while(|(a, b)| a == b)
+        .count();
+    let kept = anchor_at + ANCHOR_LEN + tail;
+    (kept >= min_overlap).then_some(StreamPatch {
+        dropped_chars: shift,
+        kept_prefix: kept,
+        matched: true,
+    })
 }
 
 /// Reconciles an incoming transcript against the previous ribbon buffer.
-/// Handles both normal appends and sliding-window shifts without resetting visible text.
+/// Handles normal appends, sliding-window shifts, case/punctuation edits at the cut,
+/// and repeated prefixes without ever resetting already-shown history.
 fn reconcile_stream(prev: &str, next: &str) -> StreamPatch {
     if prev.is_empty() {
         return StreamPatch {
             dropped_chars: 0,
             kept_prefix: 0,
+            matched: true,
         };
     }
-    let prefix = shared_prefix_chars(prev, next);
-    let prev_chars: Vec<char> = prev.chars().collect();
+    let prev_chars = lower_chars(prev);
+    let next_chars = lower_chars(next);
+    let prefix = prev_chars
+        .iter()
+        .zip(&next_chars)
+        .take_while(|(a, b)| a == b)
+        .count();
     let mut best = StreamPatch {
         dropped_chars: 0,
         kept_prefix: prefix,
+        matched: prefix >= 4 || prev_chars.len() < 16,
     };
     if prev_chars.len() < 48 || prefix + 12 >= prev_chars.len() {
         return best;
     }
-    let next_chars: Vec<char> = next.chars().collect();
     let min_overlap = 12usize.min(prev_chars.len()).min(next_chars.len());
     let mut best_overlap = prefix;
     for shift in 1..prev_chars.len() {
@@ -779,8 +833,17 @@ fn reconcile_stream(prev: &str, next: &str) -> StreamPatch {
             best = StreamPatch {
                 dropped_chars: shift,
                 kept_prefix: overlap,
+                matched: true,
             };
         }
+    }
+    if best.dropped_chars > 0 {
+        return best;
+    }
+    if let Some(anchored) = find_anchor_shift(&prev_chars, &next_chars, min_overlap)
+        && anchored.kept_prefix > best_overlap
+    {
+        return anchored;
     }
     best
 }
@@ -826,32 +889,52 @@ fn show_live_text(widgets: &Widgets, text: String) {
     };
     {
         let mut v = widgets.view.borrow_mut();
+        let prev_revealed = v.revealed_chars;
         v.target_text = normalized;
         let total = v.target_text.chars().count();
-        if v.reduced_motion {
-            v.revealed_chars = total;
-            v.char_born_us.clear();
-        } else if patch.dropped_chars > 0 {
-            let drain = patch.dropped_chars.min(v.char_born_us.len());
-            v.char_born_us.drain(..drain);
-            let shifted = v.revealed_chars.saturating_sub(patch.dropped_chars);
-            let keep = shifted.min(patch.kept_prefix).min(total);
-            v.revealed_chars = keep;
-            v.char_born_us.truncate(keep);
-            v.ribbon.visual_text_width = (v.ribbon.visual_text_width - dropped_px).max(0.0);
-        } else {
-            let keep = v.revealed_chars.min(patch.kept_prefix).min(total);
-            v.revealed_chars = keep;
-            v.char_born_us.truncate(keep);
-        }
+        apply_stream_patch(&mut v, patch, prev_revealed, total, dropped_px);
         v.surface_energy = (v.surface_energy + 0.35).min(1.0);
         sync_ribbon(&mut v, &widgets.clip, &widgets.viewport, &widgets.live);
+        if !patch.matched && prev_revealed > 0 {
+            v.ribbon.visual_text_width = v.ribbon.target_text_width;
+            sync_ribbon(&mut v, &widgets.clip, &widgets.viewport, &widgets.live);
+        }
     }
     widgets.area.queue_draw();
 }
 
-fn shared_prefix_chars(a: &str, b: &str) -> usize {
-    a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count()
+fn apply_stream_patch(
+    v: &mut View,
+    patch: StreamPatch,
+    prev_revealed: usize,
+    total: usize,
+    dropped_px: f64,
+) {
+    if v.reduced_motion {
+        v.revealed_chars = total;
+        v.char_born_us.clear();
+        return;
+    }
+    if patch.dropped_chars > 0 {
+        let drain = patch.dropped_chars.min(v.char_born_us.len());
+        v.char_born_us.drain(..drain);
+        let shifted = prev_revealed.saturating_sub(patch.dropped_chars);
+        let keep = shifted.min(total);
+        v.revealed_chars = keep;
+        v.char_born_us.resize(keep, 0);
+        v.ribbon.visual_text_width = (v.ribbon.visual_text_width - dropped_px).max(0.0);
+    } else if !patch.matched && prev_revealed > 0 {
+        let keep = prev_revealed.min(total).max(total.saturating_sub(28));
+        v.revealed_chars = keep;
+        v.char_born_us.clear();
+        v.char_born_us.resize(keep, 0);
+    } else {
+        // Never rewind revealed_chars into already-shown text on same-window edits
+        // (such as a comma inserted near the start of a long transcript).
+        let keep = prev_revealed.min(total);
+        v.revealed_chars = keep;
+        v.char_born_us.resize(keep, 0);
+    }
 }
 
 fn sync_ribbon(
@@ -1093,6 +1176,7 @@ mod tests {
             StreamPatch {
                 dropped_chars: 0,
                 kept_prefix: 10,
+                matched: true,
             }
         );
         let prev = "primeira parte longa do ditado que vai deslizando suavemente pela esquerda";
@@ -1115,6 +1199,41 @@ mod tests {
         let rep_patch = reconcile_stream(repeated_prev, repeated_next);
         assert_eq!(rep_patch.dropped_chars, 35);
         assert_eq!(rep_patch.kept_prefix, 28);
+
+        // Cut punctuation/word rewrite at the start of the sliding window still anchors cleanly.
+        let cut_prev = "Olha, quando eu começo a falar, ele apareceu aqui bonitinho, né? Aí ele vai aparecer os textos aqui, que vão começar a ser detectados";
+        let cut_next =
+            "Aí! Aí ele vai aparecer os textos aqui, que vão começar a ser detectados agora";
+        let cut_patch = reconcile_stream(cut_prev, cut_next);
+        assert!(cut_patch.matched);
+        assert!(cut_patch.dropped_chars > 50);
+        assert!(cut_patch.kept_prefix > 50);
+
+        // Even an unmatchable full rewrite never empties the pill or replays old history.
+        let mut view = View {
+            revealed_chars: 120,
+            ..View::default()
+        };
+        let unmatched = StreamPatch {
+            dropped_chars: 0,
+            kept_prefix: 0,
+            matched: false,
+        };
+        apply_stream_patch(&mut view, unmatched, 120, 130, 0.0);
+        assert_eq!(view.revealed_chars, 120);
+
+        // Same-window punctuation rewrite near the start never rewinds revealed_chars.
+        let comma_patch = reconcile_stream(
+            "Agora eu estou testando uma frase longa para ver se a virgula nao reinicia tudo",
+            "Agora, eu estou testando uma frase longa para ver se a virgula nao reinicia tudo bem",
+        );
+        assert_eq!(comma_patch.dropped_chars, 0);
+        let mut view2 = View {
+            revealed_chars: 79,
+            ..View::default()
+        };
+        apply_stream_patch(&mut view2, comma_patch, 79, 84, 0.0);
+        assert_eq!(view2.revealed_chars, 79);
     }
 
     #[test]

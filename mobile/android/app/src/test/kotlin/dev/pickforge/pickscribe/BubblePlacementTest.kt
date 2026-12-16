@@ -102,5 +102,11 @@ class BubblePlacementTest {
         val repPatch = reconcileStream(repPrev, repNext)
         assertEquals(35, repPatch.droppedChars)
         assertEquals(28, repPatch.keptPrefix)
+        val cutPrev = "Olha, quando eu começo a falar, ele apareceu aqui bonitinho, né? Aí ele vai aparecer os textos aqui, que vão começar a ser detectados"
+        val cutNext = "Aí! Aí ele vai aparecer os textos aqui, que vão começar a ser detectados agora"
+        val cutPatch = reconcileStream(cutPrev, cutNext)
+        assertTrue(cutPatch.matched)
+        assertTrue(cutPatch.droppedChars > 50)
+        assertTrue(cutPatch.keptPrefix > 50)
     }
 }

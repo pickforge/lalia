@@ -26,7 +26,6 @@ import android.view.WindowManager
 import android.view.animation.PathInterpolator
 import dev.pickforge.pickscribe.BubblePlacement.Area
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
@@ -75,19 +74,35 @@ class Caption(private val context: Context, private val params: WindowManager.La
         this.style = Style.LIVE
         if (cleaned != this.text) {
             val patch = reconcileStream(this.text, cleaned)
+            val hadPrev = this.text.isNotEmpty()
+            val snapWidth = !patch.matched && hadPrev
             val droppedPx = if (patch.droppedChars > 0) {
                 pill?.measurePrefix(this.text, patch.droppedChars) ?: 0f
             } else {
                 0f
             }
-            if (cleaned.length > patch.keptPrefix) {
+            if (patch.matched && cleaned.length > patch.keptPrefix) {
                 freshStart = patch.keptPrefix
+                freshAtMs = SystemClock.uptimeMillis()
+            } else if (snapWidth) {
+                val tail = (cleaned.length - this.text.length).coerceIn(0, 28)
+                freshStart = (cleaned.length - tail).coerceAtLeast(0)
                 freshAtMs = SystemClock.uptimeMillis()
             } else {
                 freshStart = cleaned.length
             }
             this.text = cleaned
-            pill?.onLiveStreamUpdated(cleaned, freshStart, freshAtMs, droppedPx, raw, reducedMotion())
+            pill?.onLiveStreamUpdated(
+                LiveUpdate(
+                    text = cleaned,
+                    freshStart = freshStart,
+                    freshAtMs = freshAtMs,
+                    droppedPx = droppedPx,
+                    snapWidth = snapWidth,
+                    raw = raw,
+                    reduced = reducedMotion(),
+                ),
+            )
         }
         this.keyboardTop = keyboardTop
         place(bubble, area)
@@ -189,7 +204,17 @@ class Caption(private val context: Context, private val params: WindowManager.La
         params.y = y
         if (pill == null) {
             if (style == Style.LIVE) {
-                view.onLiveStreamUpdated(text, freshStart, freshAtMs, 0f, raw, reducedMotion())
+                view.onLiveStreamUpdated(
+                    LiveUpdate(
+                        text = text,
+                        freshStart = freshStart,
+                        freshAtMs = freshAtMs,
+                        droppedPx = 0f,
+                        snapWidth = false,
+                        raw = raw,
+                        reduced = reducedMotion(),
+                    ),
+                )
             }
             windows.addView(view, params)
             pill = view
@@ -231,33 +256,83 @@ class Caption(private val context: Context, private val params: WindowManager.La
     }
 }
 
-internal data class StreamPatch(val droppedChars: Int, val keptPrefix: Int)
+internal data class StreamPatch(val droppedChars: Int, val keptPrefix: Int, val matched: Boolean = true)
+
+private data class LiveUpdate(
+    val text: String,
+    val freshStart: Int,
+    val freshAtMs: Long,
+    val droppedPx: Float,
+    val snapWidth: Boolean,
+    val raw: Boolean,
+    val reduced: Boolean,
+)
 
 internal fun commonPrefixLength(a: String, b: String): Int {
     val len = minOf(a.length, b.length)
     var i = 0
-    while (i < len && a[i] == b[i]) i++
+    while (i < len && a[i].lowercaseChar() == b[i].lowercaseChar()) i++
     return i
 }
 
+private fun findAnchorShift(prev: String, next: String, minOverlap: Int): StreamPatch? {
+    val anchorLen = 16
+    if (prev.length < anchorLen || next.length < anchorLen) return null
+    for (anchorAt in intArrayOf(0, 12, 28, 48)) {
+        if (anchorAt + anchorLen > next.length) break
+        val needle = next.substring(anchorAt, anchorAt + anchorLen)
+        val pos = prev.indexOf(needle, startIndex = anchorAt + 1, ignoreCase = true)
+        if (pos < 0) continue
+        val shift = pos - anchorAt
+        var kept = anchorAt + anchorLen
+        while (shift + kept < prev.length && kept < next.length &&
+            prev[shift + kept].lowercaseChar() == next[kept].lowercaseChar()
+        ) {
+            kept++
+        }
+        if (kept >= minOverlap) return StreamPatch(shift, kept, matched = true)
+    }
+    return null
+}
+
 internal fun reconcileStream(prev: String, next: String): StreamPatch {
-    if (prev.isEmpty()) return StreamPatch(0, 0)
+    if (prev.isEmpty()) return StreamPatch(0, 0, matched = true)
     val prefix = commonPrefixLength(prev, next)
-    var best = StreamPatch(0, prefix)
-    if (prev.length < 48 || prefix + 12 >= prev.length) return best
+    val base = StreamPatch(0, prefix, matched = prefix >= 4 || prev.length < 16)
+    if (prev.length < 48 || prefix + 12 >= prev.length) return base
     val minOverlap = minOf(12, prev.length, next.length)
-    var bestOverlap = prefix
+    val shifted = bestOverlapShift(prev, next, minOverlap, prefix)
+    if (shifted != null) return shifted
+    val anchored = findAnchorShift(prev, next, minOverlap)
+    return if (anchored != null && anchored.keptPrefix > prefix) anchored else base
+}
+
+private fun bestOverlapShift(
+    prev: String,
+    next: String,
+    minOverlap: Int,
+    baseline: Int,
+): StreamPatch? {
+    var best: StreamPatch? = null
+    var bestOverlap = baseline
     for (shift in 1 until prev.length) {
         val maxLen = minOf(prev.length - shift, next.length)
         if (maxLen < minOverlap || maxLen <= bestOverlap) break
-        var overlap = 0
-        while (overlap < maxLen && prev[shift + overlap] == next[overlap]) overlap++
+        val overlap = prefixMatchIgnoreCase(prev, shift, next, maxLen)
         if (overlap >= minOverlap && overlap > bestOverlap) {
             bestOverlap = overlap
-            best = StreamPatch(shift, overlap)
+            best = StreamPatch(shift, overlap, matched = true)
         }
     }
     return best
+}
+
+private fun prefixMatchIgnoreCase(prev: String, shift: Int, next: String, maxLen: Int): Int {
+    var overlap = 0
+    while (overlap < maxLen && prev[shift + overlap].lowercaseChar() == next[overlap].lowercaseChar()) {
+        overlap++
+    }
+    return overlap
 }
 
 /**
@@ -364,30 +439,23 @@ private class LiquidGlassCaptionView(
     fun measurePrefix(text: String, chars: Int): Float =
         textPaint.measureText(text, 0, chars.coerceIn(0, text.length))
 
-    fun onLiveStreamUpdated(
-        text: String,
-        freshStart: Int,
-        freshAtMs: Long,
-        droppedPx: Float,
-        raw: Boolean,
-        reduced: Boolean,
-    ) {
-        this.ribbonText = text
-        this.freshStart = freshStart.coerceIn(0, text.length)
-        this.freshAtMs = freshAtMs
-        this.raw = raw
+    fun onLiveStreamUpdated(update: LiveUpdate) {
+        this.ribbonText = update.text
+        this.freshStart = update.freshStart.coerceIn(0, update.text.length)
+        this.freshAtMs = update.freshAtMs
+        this.raw = update.raw
         this.ready = false
         this.notice = false
-        this.reduced = reduced
+        this.reduced = update.reduced
         this.noticeLayout = null
-        val fullW = textPaint.measureText(text) + caretWidth
+        val fullW = textPaint.measureText(update.text) + caretWidth
         this.targetTextWidth = fullW
-        if (reduced) {
+        if (update.reduced || update.snapWidth) {
             this.visualWidth = fullW
-        } else if (droppedPx > 0f) {
-            this.visualWidth = (this.visualWidth - droppedPx).coerceAtLeast(0f)
+        } else if (update.droppedPx > 0f) {
+            this.visualWidth = (this.visualWidth - update.droppedPx).coerceAtLeast(0f)
         }
-        if (!reduced) {
+        if (!update.reduced) {
             this.energy = 1f
         }
         invalidate()
@@ -461,7 +529,7 @@ private class LiquidGlassCaptionView(
             moving = energy > 0f
         }
         val diff = targetTextWidth - visualWidth
-        if (abs(diff) < 0.3f) {
+        if (diff <= 0f || diff < 0.3f) {
             visualWidth = targetTextWidth
         } else {
             visualWidth += diff * (1f - exp(-12.5 * dt).toFloat())
