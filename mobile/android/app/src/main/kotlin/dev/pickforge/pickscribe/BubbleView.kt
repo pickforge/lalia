@@ -1,29 +1,38 @@
 package dev.pickforge.pickscribe
 
+import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RadialGradient
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.SweepGradient
+import android.graphics.Typeface
 import android.os.Build
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.View
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sin
 
 /**
- * The round bubble: Calliope at rest, bars that follow the voice while
- * listening, and an arc that turns around the rim while thinking.
+ * L3 Radial Medallion for Calliope: 1-bit Bayer 4x4 marble bust inside a Liquid Glass disc,
+ * ringed by 24 radial acoustic bars while listening, an orbital comet while thinking,
+ * a Mint seal on ready, and one minimal chin chip below.
  */
 class BubbleView(context: Context) : View(context) {
-    enum class Mode { IDLE, LISTENING, THINKING }
+    enum class Mode { IDLE, LISTENING, THINKING, READY, NOTICE }
 
     var mode = Mode.IDLE
         private set
@@ -31,87 +40,168 @@ class BubbleView(context: Context) : View(context) {
     private var levelSource: () -> Float = { 0f }
     private var loud = 0f
     private var phase = 0f
+    private var elapsedMs = 0L
+    private var frozenElapsedMs = 0L
 
-    // Geometry, set in onSizeChanged. The orb leaves a margin for its shadow and glow.
+    // Geometry set in onSizeChanged.
     private var size = 0f
     private var cx = 0f
     private var cy = 0f
-    private var radius = 0f
-    private var unit = 0f
+    private var discR = 0f
+    private var density = context.resources.displayMetrics.density
 
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
     private val shadow = Paint(Paint.ANTI_ALIAS_FLAG)
     private val body = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private var shine: Shader? = null
-    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
-    private val box = RectF()
-    private val portrait = requireNotNull(context.getDrawable(R.drawable.ic_launcher_foreground))
+    private val chipFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = CHIP_BG
+    }
+    private val chipRim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+    }
+    private val chipText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.MONOSPACE
+        textAlign = Paint.Align.CENTER
+        fontFeatureSettings = "tnum"
+    }
+    private val chipMark = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val bustPaint = Paint().apply {
+        isFilterBitmap = false
+        isAntiAlias = false
+        isDither = false
+    }
+
+    private val discClip = Path()
+    private val sheenClip = Path()
+    private val checkPath = Path()
+    private val arcBox = RectF()
+    private val chipBox = RectF()
+    private val spinBox = RectF()
+    private val bustDst = Rect()
+
+    private val bustMarble: Bitmap? by lazy { decodeCrisp(R.drawable.calliope_bust_marble) }
+    private val bustEmber: Bitmap? by lazy { decodeCrisp(R.drawable.calliope_bust_ember) }
+    private val bustThinking: Bitmap? by lazy { decodeCrisp(R.drawable.calliope_bust_thinking) }
+    private val bustMint: Bitmap? by lazy { decodeCrisp(R.drawable.calliope_bust_mint) }
 
     init {
-        // Lets the display drop from 120 Hz while only the bubble moves.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             requestedFrameRate = 1000f / FRAME_MS
         }
     }
 
-    // Draws about 30 frames a second. At the display's 120 Hz, the bubble kept the main and
-    // render threads busy for the whole dictation, and 30 still looks smooth at this size.
     private var start = 0L
     private var last = 0L
+    private var lastShownSec = -1L
+
     private val tick = object : Runnable {
         override fun run() {
-            if (mode == Mode.IDLE) return
+            if (mode != Mode.LISTENING && mode != Mode.THINKING) return
             val now = SystemClock.uptimeMillis()
-            phase = ((now - start) % PERIOD_MS) / PERIOD_MS.toFloat()
-            var needsDraw = true
             if (mode == Mode.LISTENING) {
-                val prevLoud = loud
-                val target = loudness(levelSource())
-                // Rises fast and falls slowly, so the bars follow syllables without flicker.
-                val rate = if (target > loud) 0.5f else 0.15f
-                val frames = (now - last).coerceIn(1, PERIOD_MS) / BASE_FRAME_MS
-                loud += (target - loud) * (1f - (1f - rate).pow(frames))
-                if (loud < 0.001f) loud = 0f
-                // When the user is silent and the bars have settled to rest, skip redraws.
-                needsDraw = loud > 0f || prevLoud > 0f
+                elapsedMs = (now - start).coerceAtLeast(0L)
             }
+            if (reducedMotion()) {
+                stepReducedTick(this)
+                return
+            }
+            phase = ((now - start) % PERIOD_MS) / PERIOD_MS.toFloat()
+            val needsDraw = mode != Mode.LISTENING || stepListeningFrame(now)
             last = now
             if (needsDraw) invalidate()
             postOnAnimationDelayed(this, FRAME_MS)
         }
     }
 
-    fun idle() = setMode(Mode.IDLE)
+    private fun stepReducedTick(self: Runnable) {
+        if (mode != Mode.LISTENING) return
+        val sec = elapsedMs / 1000L
+        if (sec != lastShownSec) {
+            lastShownSec = sec
+            invalidate()
+        }
+        postOnAnimationDelayed(self, REDUCED_TIMER_MS)
+    }
+
+    private fun stepListeningFrame(now: Long): Boolean {
+        val prevLoud = loud
+        val target = loudness(levelSource())
+        val rate = if (target > loud) 0.52f else 0.16f
+        val frames = (now - last).coerceIn(1, PERIOD_MS) / BASE_FRAME_MS
+        loud += (target - loud) * (1f - (1f - rate).pow(frames))
+        if (loud < 0.001f) loud = 0f
+        val sec = elapsedMs / 1000L
+        val changed = loud > 0f || prevLoud > 0f || sec != lastShownSec
+        lastShownSec = sec
+        return changed
+    }
+
+    fun idle() {
+        elapsedMs = 0L
+        frozenElapsedMs = 0L
+        lastShownSec = -1L
+        loud = 0f
+        setMode(Mode.IDLE)
+    }
 
     fun listening(raw: Boolean, level: () -> Float) {
         this.raw = raw
         levelSource = level
         loud = 0f
+        elapsedMs = 0L
+        frozenElapsedMs = 0L
+        lastShownSec = -1L
         shade()
         setMode(Mode.LISTENING)
     }
 
-    fun thinking() = setMode(Mode.THINKING)
+    fun thinking() {
+        frozenElapsedMs = elapsedMs
+        shade()
+        setMode(Mode.THINKING)
+    }
+
+    fun ready() {
+        frozenElapsedMs = elapsedMs
+        loud = 0f
+        shade()
+        setMode(Mode.READY)
+    }
+
+    fun notice() {
+        loud = 0f
+        shade()
+        setMode(Mode.NOTICE)
+    }
 
     private fun setMode(next: Mode) {
-        val wasIdle = mode == Mode.IDLE
+        val enteringActive = mode == Mode.IDLE || mode == Mode.READY || mode == Mode.NOTICE
         mode = next
         removeCallbacks(tick)
-        if (next != Mode.IDLE) {
-            if (wasIdle) {
+        shade()
+        if (next == Mode.LISTENING || next == Mode.THINKING) {
+            if (enteringActive || next == Mode.LISTENING) {
                 start = SystemClock.uptimeMillis()
                 last = start
             }
-            tick.run()
+            invalidate()
+            if (!reducedMotion() || next == Mode.LISTENING) {
+                postOnAnimationDelayed(this.tick, if (reducedMotion()) REDUCED_TIMER_MS else FRAME_MS)
+            }
         } else {
             invalidate()
         }
@@ -123,136 +213,305 @@ class BubbleView(context: Context) : View(context) {
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        density = context.resources.displayMetrics.density
         size = minOf(w, h).toFloat()
         cx = w / 2f
-        cy = h / 2f
-        radius = size * 0.4f
-        unit = radius / 10f
+        cy = h * 0.45f
+        discR = size * 0.31f
+
         shadow.shader = RadialGradient(
-            cx, cy + radius * 0.1f, radius * SHADOW,
-            intArrayOf(alpha(Color.BLACK, 0.5f), alpha(Color.BLACK, 0.32f), Color.TRANSPARENT),
-            floatArrayOf(0f, 0.75f, 1f),
+            cx, cy + discR * 0.16f, discR * 1.28f,
+            intArrayOf(alpha(Color.BLACK, 0.56f), alpha(Color.BLACK, 0.24f), Color.TRANSPARENT),
+            floatArrayOf(0f, 0.72f, 1f),
             Shader.TileMode.CLAMP,
         )
-        body.shader = LinearGradient(
-            0f, cy - radius, 0f, cy + radius, BODY_TOP, BODY_BOTTOM, Shader.TileMode.CLAMP,
-        )
-        shine = LinearGradient(
-            0f, cy - radius, 0f, cy + radius,
-            // Subtle Pontilhado hairline so the orb keeps its edge over a dark app.
-            alpha(Color.WHITE, 0.18f), alpha(Color.WHITE, 0.08f),
+        body.shader = RadialGradient(
+            cx - discR * 0.18f, cy - discR * 0.26f, discR * 1.15f,
+            intArrayOf(BODY_HI, BODY_MID, BODY_EDGE),
+            floatArrayOf(0f, 0.74f, 1f),
             Shader.TileMode.CLAMP,
         )
-        // The adaptive foreground has a 64-unit portrait in a 108-unit viewport.
-        val half = radius * 0.9f * 108f / 64f
-        portrait.setBounds(
-            (cx - half).toInt(), (cy - half).toInt(), (cx + half).toInt(), (cy + half).toInt(),
+        sheen.shader = LinearGradient(
+            cx, cy - discR, cx, cy - discR * 0.08f,
+            alpha(Color.WHITE, 0.22f), Color.TRANSPARENT,
+            Shader.TileMode.CLAMP,
         )
-        rim.strokeWidth = max(1f, size * 0.022f)
-        arc.strokeWidth = max(1.5f, size * 0.035f)
-        ink.strokeWidth = unit * 1.3f
+
+        discClip.reset()
+        discClip.addCircle(cx, cy, discR - max(1f, density), Path.Direction.CW)
+
+        sheenClip.reset()
+        sheenClip.addOval(
+            cx - discR * 0.86f,
+            cy - discR * 0.96f,
+            cx + discR * 0.86f,
+            cy - discR * 0.06f,
+            Path.Direction.CW,
+        )
+
+        val bustW = (discR * 1.68f).toInt()
+        val bustH = (bustW * 176f / 168f).toInt()
+        val left = (cx - bustW / 2f).toInt()
+        val top = (cy - bustH * 0.46f).toInt()
+        bustDst.set(left, top, left + bustW, top + bustH)
+
+        rim.strokeWidth = max(1f, density * 1.1f)
+        barPaint.strokeWidth = max(1.4f, size * 0.024f)
+        arcPaint.strokeWidth = max(1.8f, density * 2.0f)
+        chipRim.strokeWidth = max(1f, density * 0.9f)
+        chipText.textSize = (size * 0.145f).coerceIn(8.5f * density, 11.5f * density)
+        chipMark.strokeWidth = max(1.5f, density * 1.6f)
         shade()
     }
 
-    // The glow and the arc take the accent, which changes with raw mode.
     private fun shade() {
         if (size == 0f) return
-        val accent = accent()
+        val accent = activeAccent()
         glow.shader = RadialGradient(
-            cx, cy, size / 2f,
-            intArrayOf(alpha(accent, 0.55f), alpha(accent, 0.4f), Color.TRANSPARENT),
-            floatArrayOf(0f, 0.78f, 1f),
+            cx, cy, size * 0.48f,
+            intArrayOf(alpha(accent, 0.34f), alpha(accent, 0.14f), Color.TRANSPARENT),
+            floatArrayOf(0f, 0.68f, 1f),
             Shader.TileMode.CLAMP,
         )
-        // The tail fades in behind the head, and the head's round cap stays solid.
-        arc.shader = SweepGradient(
+        arcPaint.shader = SweepGradient(
             cx, cy,
-            intArrayOf(Color.TRANSPARENT, accent, accent, Color.TRANSPARENT),
-            floatArrayOf(0f, ARC_TURN, 0.85f, 1f),
+            intArrayOf(Color.TRANSPARENT, alpha(accent, 0.2f), accent, Color.TRANSPARENT),
+            floatArrayOf(0f, 0.35f, ARC_TURN, 1f),
         )
     }
 
     override fun onDraw(canvas: Canvas) {
-        val accent = accent()
-        if (mode == Mode.LISTENING) {
-            glow.alpha = ((0.25f + 0.75f * loud) * 255).toInt()
-            canvas.drawCircle(cx, cy, size / 2f, glow)
+        val accent = activeAccent()
+        val reduced = reducedMotion()
+
+        // 1. Ambient aura
+        if (mode != Mode.IDLE) {
+            val aura = when (mode) {
+                Mode.LISTENING -> if (reduced) 0.45f else 0.32f + 0.68f * loud
+                Mode.THINKING -> 0.42f
+                Mode.READY -> 0.72f
+                Mode.NOTICE -> 0.62f
+                Mode.IDLE -> 0f
+            }
+            glow.alpha = (aura * 255f).toInt().coerceIn(0, 255)
+            canvas.drawCircle(cx, cy, size * 0.48f, glow)
         }
-        canvas.drawCircle(cx, cy + radius * 0.1f, radius * SHADOW, shadow)
-        canvas.drawCircle(cx, cy, radius, body)
-        if (mode == Mode.LISTENING) {
-            rim.shader = null
-            rim.color = alpha(accent, 0.9f)
-        } else {
-            rim.shader = shine
-            rim.color = Color.WHITE
-        }
-        canvas.drawCircle(cx, cy, radius - rim.strokeWidth / 2f, rim)
+
+        // 2. 24 radial acoustic bars or orbital thinking comet
         when (mode) {
-            Mode.IDLE -> portrait.draw(canvas)
-            Mode.LISTENING -> drawBars(canvas, accent)
-            Mode.THINKING -> drawThinking(canvas)
+            Mode.LISTENING -> drawRadialBars(canvas, accent, reduced)
+            Mode.THINKING -> drawOrbitalComet(canvas, reduced)
+            Mode.READY -> drawStaticRing(canvas, MINT)
+            Mode.NOTICE -> drawStaticRing(canvas, AMBER)
+            Mode.IDLE -> Unit
         }
-    }
 
-    private fun drawBars(canvas: Canvas, accent: Int) {
-        ink.color = accent
-        val low = unit * 0.65f
-        val high = radius * 0.48f
-        for (i in SHAPE.indices) {
-            // Each bar sways at its own pace, so the bars never move in lockstep.
-            val sway = 0.72f + 0.28f * sin(2 * PI * phase * SWAY[i] + i * 1.3).toFloat()
-            val half = low + (high - low) * loud * SHAPE[i] * sway
-            val x = cx + (i - SHAPE.size / 2) * GAP * unit
-            canvas.drawLine(x, cy - half, x, cy + half, ink)
+        // 3. Drop shadow + Liquid Glass circular medallion disc
+        canvas.drawCircle(cx, cy + discR * 0.16f, discR * 1.28f, shadow)
+        canvas.drawCircle(cx, cy, discR, body)
+
+        // 4. Crisp 1-bit Bayer 4x4 Calliope bust clipped inside medallion
+        val bust = currentBust()
+        if (bust != null) {
+            canvas.save()
+            canvas.clipPath(discClip)
+            canvas.drawBitmap(bust, null, bustDst, bustPaint)
+            canvas.restore()
         }
-    }
 
-    // An arc turns around the rim once a second while three dots rise in a wave.
-    private fun drawThinking(canvas: Canvas) {
-        val r = radius - arc.strokeWidth / 2f
-        box.set(cx - r, cy - r, cx + r, cy + r)
+        // 5. Curved top white specular sheen
         canvas.save()
-        canvas.rotate(phase * 360f, cx, cy)
-        canvas.drawArc(box, 0f, ARC_TURN * 360f, false, arc)
+        canvas.clipPath(discClip)
+        canvas.drawPath(sheenClip, sheen)
         canvas.restore()
-        for (i in 0 until 3) {
-            val wave = (sin(2 * PI * (phase * 2 - i * 0.18)) * 0.5 + 0.5).toFloat()
-            fill.color = alpha(TEXT, 0.3f + 0.7f * wave)
-            canvas.drawCircle(cx + (i - 1) * 3 * unit, cy - wave * unit * 0.8f, unit * 1.05f, fill)
+
+        // 6. Fresnel rim
+        rim.color = when (mode) {
+            Mode.IDLE -> alpha(Color.WHITE, 0.24f)
+            Mode.LISTENING -> alpha(accent, 0.84f)
+            Mode.THINKING -> alpha(accent, 0.48f)
+            Mode.READY -> alpha(MINT, 0.92f)
+            Mode.NOTICE -> alpha(AMBER, 0.90f)
+        }
+        canvas.drawCircle(cx, cy, discR - rim.strokeWidth / 2f, rim)
+
+        // 7. Single minimal chin chip below Calliope (hidden in IDLE)
+        if (mode != Mode.IDLE) {
+            drawChinChip(canvas, accent, reduced)
         }
     }
 
-    private fun accent() = if (raw) MARBLE else EMBER
+    private fun drawRadialBars(canvas: Canvas, accent: Int, reduced: Boolean) {
+        val innerR = discR + max(2f, size * 0.032f)
+        val minLen = max(2f, size * 0.032f)
+        val maxExtra = max(4f, size * 0.105f)
+        val t = phase * (2.0 * PI)
+        for (i in 0 until BAR_COUNT) {
+            val angle = -PI / 2.0 + (i.toDouble() / BAR_COUNT) * (2.0 * PI)
+            // Keep bars shorter at the very bottom where the chin chip sits.
+            val bottomDist = sin(angle).toFloat().coerceAtLeast(0f)
+            val chinMask = 1f - 0.55f * bottomDist * bottomDist
+            val energy = if (reduced) {
+                0.28f
+            } else {
+                val h1 = 0.55f + 0.45f * sin(t * 2.0 + i * 0.85).toFloat()
+                val h2 = 0.65f + 0.35f * sin(t * 3.0 - i * 1.45).toFloat()
+                val wave = (0.14f + 0.86f * loud) * (0.55f * h1 + 0.45f * h2)
+                wave.coerceIn(0.06f, 1f)
+            }
+            val len = (minLen + maxExtra * energy) * chinMask
+            val cosA = cos(angle).toFloat()
+            val sinA = sin(angle).toFloat()
+            barPaint.color = alpha(accent, (0.34f + 0.62f * energy).coerceIn(0.25f, 0.96f))
+            canvas.drawLine(
+                cx + cosA * innerR,
+                cy + sinA * innerR,
+                cx + cosA * (innerR + len),
+                cy + sinA * (innerR + len),
+                barPaint,
+            )
+        }
+    }
 
-    // Maps the microphone level from room noise at -50 dB to close speech at -15 dB.
+    private fun drawOrbitalComet(canvas: Canvas, reduced: Boolean) {
+        val r = discR + max(3f, size * 0.048f)
+        arcBox.set(cx - r, cy - r, cx + r, cy + r)
+        canvas.save()
+        if (!reduced) {
+            canvas.rotate(phase * 360f, cx, cy)
+        } else {
+            canvas.rotate(-90f, cx, cy)
+        }
+        canvas.drawArc(arcBox, 0f, ARC_TURN * 360f, false, arcPaint)
+        canvas.restore()
+    }
+
+    private fun drawStaticRing(canvas: Canvas, color: Int) {
+        val r = discR + max(2.5f, size * 0.04f)
+        barPaint.color = alpha(color, 0.55f)
+        canvas.drawCircle(cx, cy, r, barPaint)
+    }
+
+    private fun drawChinChip(canvas: Canvas, accent: Int, reduced: Boolean) {
+        val chipH = (size * 0.22f).coerceIn(13f * density, 18f * density)
+        val chipCy = (cy + discR + chipH * 0.24f).coerceAtMost(height - chipH / 2f - density)
+        val timeText = formatTime(if (mode == Mode.LISTENING) elapsedMs else frozenElapsedMs)
+
+        val chipW = when (mode) {
+            Mode.READY, Mode.NOTICE -> chipH * 1.45f
+            Mode.THINKING -> chipText.measureText(timeText) + chipH * 1.25f
+            Mode.LISTENING -> chipText.measureText(timeText) + chipH * 0.78f
+            Mode.IDLE -> return
+        }.coerceAtMost(width - 2f * density)
+
+        val halfW = chipW / 2f
+        val halfH = chipH / 2f
+        chipBox.set(cx - halfW, chipCy - halfH, cx + halfW, chipCy + halfH)
+
+        chipFill.color = if (mode == Mode.NOTICE) NOTICE_CHIP_BG else CHIP_BG
+        canvas.drawRoundRect(chipBox, halfH, halfH, chipFill)
+        chipRim.color = when (mode) {
+            Mode.READY -> alpha(MINT, 0.82f)
+            Mode.NOTICE -> alpha(AMBER, 0.86f)
+            Mode.THINKING -> alpha(accent, 0.45f)
+            Mode.LISTENING -> alpha(accent, 0.58f)
+            Mode.IDLE -> Color.TRANSPARENT
+        }
+        canvas.drawRoundRect(chipBox, halfH, halfH, chipRim)
+
+        val textBaseline = chipCy - (chipText.descent() + chipText.ascent()) / 2f
+        when (mode) {
+            Mode.LISTENING -> {
+                chipText.color = INK
+                canvas.drawText(timeText, cx, textBaseline, chipText)
+            }
+            Mode.THINKING -> {
+                val spinR = chipH * 0.24f
+                val spinCx = chipBox.left + chipH * 0.52f
+                spinBox.set(spinCx - spinR, chipCy - spinR, spinCx + spinR, chipCy + spinR)
+                chipMark.color = accent
+                val startAngle = if (reduced) -90f else (phase * 360f) % 360f
+                canvas.drawArc(spinBox, startAngle, 230f, false, chipMark)
+                chipText.color = alpha(INK, 0.84f)
+                canvas.drawText(timeText, cx + spinR * 0.9f, textBaseline, chipText)
+            }
+            Mode.READY -> {
+                val s = chipH * 0.24f
+                checkPath.reset()
+                checkPath.moveTo(cx - s * 1.05f, chipCy + s * 0.05f)
+                checkPath.lineTo(cx - s * 0.22f, chipCy + s * 0.85f)
+                checkPath.lineTo(cx + s * 1.12f, chipCy - s * 0.75f)
+                chipMark.color = MINT
+                canvas.drawPath(checkPath, chipMark)
+            }
+            Mode.NOTICE -> {
+                val s = chipH * 0.24f
+                chipMark.color = AMBER
+                canvas.drawLine(cx, chipCy - s * 1.05f, cx, chipCy + s * 0.18f, chipMark)
+                canvas.drawPoint(cx, chipCy + s * 0.95f, chipMark)
+            }
+            Mode.IDLE -> Unit
+        }
+    }
+
+    private fun currentBust(): Bitmap? = when (mode) {
+        Mode.IDLE -> bustMarble
+        Mode.LISTENING -> if (raw) bustMarble else bustEmber
+        Mode.THINKING, Mode.NOTICE -> bustThinking
+        Mode.READY -> bustMint
+    }
+
+    private fun activeAccent(): Int = when (mode) {
+        Mode.READY -> MINT
+        Mode.NOTICE -> AMBER
+        Mode.LISTENING, Mode.THINKING, Mode.IDLE -> if (raw) MARBLE else EMBER
+    }
+
+    private fun reducedMotion(): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        !ValueAnimator.areAnimatorsEnabled()
+    } else {
+        Settings.Global.getFloat(
+            context.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f,
+        ) == 0f
+    }
+
+    private fun decodeCrisp(resId: Int): Bitmap? {
+        val opts = BitmapFactory.Options().apply { inScaled = false }
+        return BitmapFactory.decodeResource(context.resources, resId, opts)
+    }
+
+    private fun formatTime(ms: Long): String {
+        val secs = (ms / 1000L).coerceAtLeast(0L)
+        val m = secs / 60L
+        val s = secs % 60L
+        return "%02d:%02d".format(m, s)
+    }
+
     private fun loudness(rms: Float) =
         ((20 * log10(max(rms, 1e-5f)) + 50f) / 35f).coerceIn(0f, 1f)
 
-    private fun alpha(color: Int, alpha: Float) = (color and 0xFFFFFF) or ((alpha * 255).toInt() shl 24)
+    private fun alpha(color: Int, alpha: Float) =
+        (color and 0xFFFFFF) or ((alpha * 255f).toInt().coerceIn(0, 255) shl 24)
 
     companion object {
-        // In units of a tenth of the orb's radius.
-        private const val GAP = 2.4f
-
-        private val SHAPE = floatArrayOf(0.45f, 0.75f, 1f, 0.75f, 0.45f)
-        private val SWAY = intArrayOf(3, 2, 4, 2, 3)
-        private const val ARC_TURN = 0.7f
-
-        // The bars and the arc repeat once a second.
-        private const val PERIOD_MS = 1_000L
+        private const val BAR_COUNT = 24
+        private const val ARC_TURN = 0.68f
+        private const val PERIOD_MS = 1_200L
         private const val FRAME_MS = 30L
-
-        // The rise and fall rates were set for one frame at 120 Hz.
+        private const val REDUCED_TIMER_MS = 500L
         private const val BASE_FRAME_MS = 1000f / 120f
-
-        // The shadow's radius, so that it fades out before the bottom edge of the view.
-        private const val SHADOW = 1.15f
 
         private val EMBER = Color.parseColor("#FF7A1A")
         private val MARBLE = Color.parseColor("#E9E6DF")
-        private val TEXT = Color.parseColor("#F2F2F3")
-        private val BODY_TOP = Color.parseColor("#353538")
-        private val BODY_BOTTOM = Color.parseColor("#222225")
+        private val MINT = Color.parseColor("#34D399")
+        private val AMBER = Color.parseColor("#F59E0B")
+        private val INK = Color.parseColor("#F2F2F3")
+        private val CHIP_BG = Color.parseColor("#EB0E0E14")
+        private val NOTICE_CHIP_BG = Color.parseColor("#F22A1E0C")
+        private val BODY_HI = Color.parseColor("#E02C2C38")
+        private val BODY_MID = Color.parseColor("#F0101016")
+        private val BODY_EDGE = Color.parseColor("#F50C0C10")
     }
 }

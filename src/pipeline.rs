@@ -22,6 +22,7 @@ use crate::update;
 pub enum UiEvent {
     Listening { raw: bool },
     Thinking { raw: bool },
+    Ready { raw: bool },
     Live(String),
     Hidden,
     Notice(String),
@@ -258,7 +259,7 @@ impl Controller {
         };
         self.show(match outcome.notice {
             Some(notice) => UiEvent::Notice(notice.into()),
-            None => UiEvent::Hidden,
+            None => UiEvent::Ready { raw },
         });
         self.hub.finished(outcome.timings, outcome.saved);
     }

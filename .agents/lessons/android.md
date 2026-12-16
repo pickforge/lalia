@@ -34,3 +34,5 @@ paths:
   _Session review · PR #113 · 2026-12-09_ _Enforced:_ review
 - In `dropRepeats`, preserve signs, decimal points and intentional short repeats. Only count a smaller period when it divides the whole block.
   [PR #20 · 2026-07-08](https://github.com/pickforge/lalia/pull/20#discussion_r3544031711) _Session review · PR #118 · 2026-12-09_ _Enforced:_ review
+- Measure the complete displayed string, including leading ellipsis and trailing caret, when fitting bounded multi-line overlay captions so `maxLines` never clips recent words.
+  _Session review · 2026-12-16_ _Enforced:_ review
