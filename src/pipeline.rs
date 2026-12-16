@@ -425,10 +425,18 @@ struct Heard {
 fn live_end(dictionary: &Dictionary, text: &str) -> String {
     const SHOWN_CHARS: usize = 240;
     let skip = text.chars().count().saturating_sub(SHOWN_CHARS);
-    let start = text
+    let mut start = text
         .char_indices()
         .nth(skip)
         .map_or(text.len(), |(at, _)| at);
+    if skip > 0 {
+        let rest = &text[start..];
+        if let Some(ws) = rest.find(char::is_whitespace)
+            && ws <= 24
+        {
+            start += ws + rest[ws..].chars().next().map_or(0, char::len_utf8);
+        }
+    }
     dictionary.apply(&text[start..])
 }
 

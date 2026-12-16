@@ -88,6 +88,7 @@ class BubbleView(context: Context) : View(context) {
     private val discClip = Path()
     private val sheenClip = Path()
     private val checkPath = Path()
+    private val barPaths = Array(4) { Path() }
     private val arcBox = RectF()
     private val chipBox = RectF()
     private val spinBox = RectF()
@@ -345,31 +346,38 @@ class BubbleView(context: Context) : View(context) {
         val innerR = discR + max(2f, size * 0.032f)
         val minLen = max(2f, size * 0.032f)
         val maxExtra = max(4f, size * 0.105f)
+        if (reduced) {
+            val path = barPaths[0]
+            path.reset()
+            val len = minLen + maxExtra * 0.28f
+            for (i in 0 until BAR_COUNT) {
+                val r1 = innerR + len * RADIAL_CHIN_MASK[i]
+                path.moveTo(cx + RADIAL_COS[i] * innerR, cy + RADIAL_SIN[i] * innerR)
+                path.lineTo(cx + RADIAL_COS[i] * r1, cy + RADIAL_SIN[i] * r1)
+            }
+            barPaint.color = alpha(accent, 0.45f)
+            canvas.drawPath(path, barPaint)
+            return
+        }
+
+        for (p in barPaths) p.reset()
+        var nonEmptyMask = 0
         val t = phase * (2.0 * PI)
         for (i in 0 until BAR_COUNT) {
-            val angle = -PI / 2.0 + (i.toDouble() / BAR_COUNT) * (2.0 * PI)
-            // Keep bars shorter at the very bottom where the chin chip sits.
-            val bottomDist = sin(angle).toFloat().coerceAtLeast(0f)
-            val chinMask = 1f - 0.55f * bottomDist * bottomDist
-            val energy = if (reduced) {
-                0.28f
-            } else {
-                val h1 = 0.55f + 0.45f * sin(t * 2.0 + i * 0.85).toFloat()
-                val h2 = 0.65f + 0.35f * sin(t * 3.0 - i * 1.45).toFloat()
-                val wave = (0.14f + 0.86f * loud) * (0.55f * h1 + 0.45f * h2)
-                wave.coerceIn(0.06f, 1f)
-            }
-            val len = (minLen + maxExtra * energy) * chinMask
-            val cosA = cos(angle).toFloat()
-            val sinA = sin(angle).toFloat()
-            barPaint.color = alpha(accent, (0.34f + 0.62f * energy).coerceIn(0.25f, 0.96f))
-            canvas.drawLine(
-                cx + cosA * innerR,
-                cy + sinA * innerR,
-                cx + cosA * (innerR + len),
-                cy + sinA * (innerR + len),
-                barPaint,
-            )
+            val h1 = 0.55f + 0.45f * sin(t * 2.0 + i * 0.85).toFloat()
+            val h2 = 0.65f + 0.35f * sin(t * 3.0 - i * 1.45).toFloat()
+            val energy = ((0.14f + 0.86f * loud) * (0.55f * h1 + 0.45f * h2)).coerceIn(0.06f, 1f)
+            val len = (minLen + maxExtra * energy) * RADIAL_CHIN_MASK[i]
+            val bucket = (energy * 3.99f).toInt().coerceIn(0, 3)
+            val path = barPaths[bucket]
+            path.moveTo(cx + RADIAL_COS[i] * innerR, cy + RADIAL_SIN[i] * innerR)
+            path.lineTo(cx + RADIAL_COS[i] * (innerR + len), cy + RADIAL_SIN[i] * (innerR + len))
+            nonEmptyMask = nonEmptyMask or (1 shl bucket)
+        }
+        for (bucket in 0 until 4) {
+            if ((nonEmptyMask and (1 shl bucket)) == 0) continue
+            barPaint.color = alpha(accent, BAR_BUCKET_ALPHA[bucket])
+            canvas.drawPath(barPaths[bucket], barPaint)
         }
     }
 
@@ -497,6 +505,17 @@ class BubbleView(context: Context) : View(context) {
 
     companion object {
         private const val BAR_COUNT = 24
+        private val RADIAL_COS = FloatArray(BAR_COUNT) { i ->
+            cos(-PI / 2.0 + (i.toDouble() / BAR_COUNT) * (2.0 * PI)).toFloat()
+        }
+        private val RADIAL_SIN = FloatArray(BAR_COUNT) { i ->
+            sin(-PI / 2.0 + (i.toDouble() / BAR_COUNT) * (2.0 * PI)).toFloat()
+        }
+        private val RADIAL_CHIN_MASK = FloatArray(BAR_COUNT) { i ->
+            val bottom = RADIAL_SIN[i].coerceAtLeast(0f)
+            1f - 0.55f * bottom * bottom
+        }
+        private val BAR_BUCKET_ALPHA = floatArrayOf(0.36f, 0.56f, 0.76f, 0.94f)
         private const val ARC_TURN = 0.68f
         private const val PERIOD_MS = 1_200L
         private const val FRAME_MS = 30L

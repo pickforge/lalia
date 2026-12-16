@@ -1,7 +1,8 @@
 //! Cairo drawing for Lalia's L3 Radial Medallion and Liquid Glass text capsule.
-//! Keeps every helper focused so `overlay.rs` owns only state, GTK wiring, and animation ticks.
+//! Uses an analytical right-edge contour, 3-pass Fresnel rim, and 4-bucket radial bars
+//! so frame rendering stays light even when the machine is under heavy load.
 
-use std::f64::consts::{FRAC_PI_2, PI, TAU};
+use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI, TAU};
 
 use gtk4::cairo;
 use pickforge_ui_tokens::VOICE_BAR_COUNT;
@@ -28,6 +29,42 @@ pub const MARBLE_U8: (u8, u8, u8) = (233, 230, 223);
 pub const EMBER_U8: (u8, u8, u8) = (255, 122, 26);
 pub const MINT_U8: (u8, u8, u8) = (52, 211, 153);
 pub const AMBER_U8: (u8, u8, u8) = (245, 158, 11);
+
+const FLEX_START_U: f64 = 0.68;
+const SHOULDER_STEPS: usize = 3;
+const CAP_STEPS: usize = 11;
+const RIGHT_CURVE_LEN: usize = SHOULDER_STEPS + (CAP_STEPS + 1) + SHOULDER_STEPS;
+
+/// Precomputed unit vectors for 24 radial bars (`angle = i * 15deg - 90deg`).
+const RADIAL_DIR: [(f64, f64); 24] = [
+    (0.0, -1.0),
+    (0.25881904510252074, -0.9659258262890683),
+    (0.5, -0.8660254037844386),
+    (FRAC_1_SQRT_2, -FRAC_1_SQRT_2),
+    (0.8660254037844386, -0.5),
+    (0.9659258262890683, -0.25881904510252074),
+    (1.0, 0.0),
+    (0.9659258262890683, 0.25881904510252074),
+    (0.8660254037844386, 0.5),
+    (FRAC_1_SQRT_2, FRAC_1_SQRT_2),
+    (0.5, 0.8660254037844386),
+    (0.25881904510252074, 0.9659258262890683),
+    (0.0, 1.0),
+    (-0.25881904510252074, 0.9659258262890683),
+    (-0.5, 0.8660254037844386),
+    (-FRAC_1_SQRT_2, FRAC_1_SQRT_2),
+    (-0.8660254037844386, 0.5),
+    (-0.9659258262890683, 0.25881904510252074),
+    (-1.0, 0.0),
+    (-0.9659258262890683, -0.25881904510252074),
+    (-0.8660254037844386, -0.5),
+    (-FRAC_1_SQRT_2, -FRAC_1_SQRT_2),
+    (-0.5, -0.8660254037844386),
+    (-0.25881904510252074, -0.9659258262890683),
+];
+
+/// Four alpha tiers for batched radial bar strokes (1-4 strokes instead of 24).
+const BAR_BUCKET_ALPHA: [f64; 4] = [0.34, 0.54, 0.74, 0.94];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VisualMode {
@@ -97,44 +134,96 @@ pub fn render(cr: &cairo::Context, width: f64, frame: &DrawFrame<'_>) {
     let _ = cr.restore();
 }
 
-struct ContourPoint {
-    x: f64,
-    y: f64,
-    u: f64,
-}
-
+#[derive(Clone, Copy)]
 struct PillGeom {
     bx: f64,
+    by: f64,
     bw: f64,
-    cx: f64,
-    cy: f64,
-    hw: f64,
-    hh: f64,
+    bh: f64,
     r: f64,
+    cx_l: f64,
+    cx_r: f64,
+    cy: f64,
+    flex_x: f64,
 }
 
 impl PillGeom {
     fn new(bx: f64, by: f64, bw: f64, bh: f64) -> Self {
+        let r = (bh * 0.5).min(19.0);
+        let cx_l = bx + r;
+        let cx_r = (bx + bw - r).max(cx_l);
+        let flex_x = (bx + bw * FLEX_START_U).clamp(cx_l, cx_r);
         Self {
             bx,
-            bw,
-            cx: bx + bw * 0.5,
+            by,
+            bw: bw.max(1.0),
+            bh,
+            r,
+            cx_l,
+            cx_r,
             cy: by + bh * 0.5,
-            hw: bw * 0.5,
-            hh: bh * 0.5,
-            r: (bh / 2.0).min(19.0),
+            flex_x,
         }
     }
 }
 
-fn sd_round_box(px: f64, py: f64, g: &PillGeom) -> f64 {
-    let qx = (px - g.cx).abs() - (g.hw - g.r);
-    let qy = (py - g.cy).abs() - (g.hh - g.r);
-    qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - g.r
+fn right_mask(u: f64) -> f64 {
+    let m = ((u - FLEX_START_U) / (1.0 - FLEX_START_U)).clamp(0.0, 1.0);
+    m * m * (3.0 - 2.0 * m)
 }
 
-/// Samples a closed contour where the left/center stay rock-solid straight and only the right
-/// end (`u > 0.68`) carries subtle G2 mercury surface tension (`~1.6..2.4 px`).
+fn right_displacement(ang: f64, u: f64, energy: f64, anim_secs: f64) -> f64 {
+    if energy <= 0.001 {
+        return 0.0;
+    }
+    let mask = right_mask(u);
+    if mask <= 0.001 {
+        return 0.0;
+    }
+    let ripple = (ang * 2.0 - anim_secs * 5.8).sin() * (1.20 * energy);
+    let swell = 1.45 * energy + 0.45 * (anim_secs * 4.2).sin() * energy;
+    (swell + ripple) * mask
+}
+
+fn compute_right_curve(g: &PillGeom, energy: f64, anim_secs: f64) -> [(f64, f64); RIGHT_CURVE_LEN] {
+    let mut pts = [(0.0, 0.0); RIGHT_CURVE_LEN];
+    let mut idx = 0usize;
+
+    // Top shoulder from flex_x to cx_r
+    for i in 0..SHOULDER_STEPS {
+        let frac = i as f64 / SHOULDER_STEPS as f64;
+        let x = g.flex_x + (g.cx_r - g.flex_x) * frac;
+        let u = (x - g.bx) / g.bw;
+        let disp = right_displacement(-FRAC_PI_2, u, energy, anim_secs);
+        pts[idx] = (x, g.by - disp);
+        idx += 1;
+    }
+
+    // Polar right cap (-PI/2 .. +PI/2)
+    for i in 0..=CAP_STEPS {
+        let ang = -FRAC_PI_2 + (i as f64 / CAP_STEPS as f64) * PI;
+        let (ca, sa) = (ang.cos(), ang.sin());
+        let base_u = ((g.cx_r + ca * g.r) - g.bx) / g.bw;
+        let rad = g.r + right_displacement(ang, base_u, energy, anim_secs);
+        pts[idx] = (g.cx_r + ca * rad, g.cy + sa * rad);
+        idx += 1;
+    }
+
+    // Bottom shoulder from cx_r back to flex_x
+    for i in 1..=SHOULDER_STEPS {
+        let frac = i as f64 / SHOULDER_STEPS as f64;
+        let x = g.cx_r - (g.cx_r - g.flex_x) * frac;
+        let u = (x - g.bx) / g.bw;
+        let disp = right_displacement(FRAC_PI_2, u, energy, anim_secs);
+        pts[idx] = (x, g.by + g.bh + disp);
+        idx += 1;
+    }
+
+    pts
+}
+
+/// Samples the analytical contour (left/middle straight, right end `u > 0.68` flexing).
+#[cfg(test)]
 pub fn sample_right_mercury_contour(
     bx: f64,
     by: f64,
@@ -143,68 +232,51 @@ pub fn sample_right_mercury_contour(
     energy: f64,
     anim_secs: f64,
 ) -> Vec<(f64, f64, f64)> {
-    let geom = PillGeom::new(bx, by, bw, bh);
-    let spine_half = (geom.hw - geom.r).max(0.0);
-    let count = 120usize;
-    let mut pts = Vec::with_capacity(count);
-
-    for i in 0..count {
-        let theta = (i as f64 / count as f64) * TAU;
-        let (ux, uy) = (theta.cos(), theta.sin());
-        let ox = geom.cx + (ux * 1.45).clamp(-1.0, 1.0) * spine_half;
-        let oy = geom.cy;
-        let mut lo = 0.0_f64;
-        let mut hi = geom.hh.max(geom.r) + 12.0;
-        for _ in 0..11 {
-            let mid = (lo + hi) * 0.5;
-            let px = ox + ux * mid;
-            let py = oy + uy * mid;
-            let d = mercury_field(px, py, &geom, energy, anim_secs);
-            if d < 0.0 {
-                lo = mid;
-            } else {
-                hi = mid;
-            }
-        }
-        let px = ox + ux * lo;
-        let py = oy + uy * lo;
-        let u = ((px - bx) / bw.max(1.0)).clamp(0.0, 1.1);
-        pts.push((px, py, u));
+    let g = PillGeom::new(bx, by, bw, bh);
+    let mut out = Vec::with_capacity(40);
+    for i in 0..=8 {
+        let ang = FRAC_PI_2 + (i as f64 / 8.0) * PI;
+        let x = g.cx_l + ang.cos() * g.r;
+        let y = g.cy + ang.sin() * g.r;
+        out.push((x, y, (x - g.bx) / g.bw));
     }
-    pts
+    let mid_x = (g.cx_l + g.flex_x) * 0.5;
+    out.push((mid_x, g.by, (mid_x - g.bx) / g.bw));
+    for (x, y) in compute_right_curve(&g, energy, anim_secs) {
+        out.push((x, y, (x - g.bx) / g.bw));
+    }
+    out.push((mid_x, g.by + g.bh, (mid_x - g.bx) / g.bw));
+    out
 }
 
-fn mercury_field(px: f64, py: f64, g: &PillGeom, energy: f64, anim_secs: f64) -> f64 {
-    let mut d = sd_round_box(px, py, g);
-    if energy <= 0.001 {
-        return d;
-    }
-    let u = ((px - g.bx) / g.bw.max(1.0)).clamp(0.0, 1.08);
-    let m = ((u - 0.68) / 0.32).clamp(0.0, 1.0);
-    let right_mask = m * m * (3.0 - 2.0 * m);
-    if right_mask > 0.001 {
-        let ang = (py - g.cy).atan2(px - (g.bx + g.bw - g.r));
-        let ripple = (ang * 2.0 - anim_secs * 5.8).sin() * (1.20 * energy);
-        let swell = 1.45 * energy + 0.45 * (anim_secs * 4.2).sin() * energy;
-        d -= (swell + ripple) * right_mask;
-    }
-    d
-}
-
-fn trace_closed_contour(cr: &cairo::Context, pts: &[ContourPoint]) {
-    if pts.len() < 3 {
+fn trace_curve_points(cr: &cairo::Context, pts: &[(f64, f64)], move_first: bool) {
+    if pts.is_empty() {
         return;
     }
-    let last = &pts[pts.len() - 1];
-    let first = &pts[0];
+    if move_first {
+        cr.move_to(pts[0].0, pts[0].1);
+    } else {
+        cr.line_to(pts[0].0, pts[0].1);
+    }
+    for i in 1..pts.len().saturating_sub(1) {
+        let p = pts[i];
+        let nxt = pts[i + 1];
+        cr.curve_to(p.0, p.1, p.0, p.1, (p.0 + nxt.0) * 0.5, (p.1 + nxt.1) * 0.5);
+    }
+    if let Some(&(lx, ly)) = pts.last() {
+        cr.line_to(lx, ly);
+    }
+}
+
+fn trace_pill_path(cr: &cairo::Context, g: &PillGeom, right_pts: Option<&[(f64, f64)]>) {
     cr.new_sub_path();
-    cr.move_to((last.x + first.x) * 0.5, (last.y + first.y) * 0.5);
-    for i in 0..pts.len() {
-        let p = &pts[i];
-        let nxt = &pts[(i + 1) % pts.len()];
-        let mx = (p.x + nxt.x) * 0.5;
-        let my = (p.y + nxt.y) * 0.5;
-        cr.curve_to(p.x, p.y, p.x, p.y, mx, my);
+    if let Some(pts) = right_pts {
+        cr.arc(g.cx_l, g.cy, g.r, FRAC_PI_2, 3.0 * FRAC_PI_2);
+        trace_curve_points(cr, pts, false);
+        cr.line_to(g.cx_l, g.by + g.bh);
+    } else {
+        cr.arc(g.cx_r, g.cy, g.r, -FRAC_PI_2, FRAC_PI_2);
+        cr.arc(g.cx_l, g.cy, g.r, FRAC_PI_2, 3.0 * FRAC_PI_2);
     }
     cr.close_path();
 }
@@ -226,17 +298,13 @@ fn draw_liquid_glass_pill(
             _ => 0.0,
         }
     };
-    let raw_pts = sample_right_mercury_contour(bx, by, bw, bh, active_energy, frame.anim_secs);
-    let pts: Vec<ContourPoint> = raw_pts
-        .into_iter()
-        .map(|(x, y, u)| ContourPoint { x, y, u })
-        .collect();
-
+    let g = PillGeom::new(bx, by, bw, bh);
+    let curve_buf = compute_right_curve(&g, active_energy, frame.anim_secs);
+    let active_curve = (active_energy > 0.001).then_some(curve_buf.as_slice());
     let (ar, ag, ab) = accent_rgb(frame.mode);
-    let cy = by + bh * 0.5;
 
     // 1. Dark translucent Liquid Glass body
-    trace_closed_contour(cr, &pts);
+    trace_pill_path(cr, &g, active_curve);
     let body = cairo::LinearGradient::new(bx, by, bx, by + bh);
     body.add_color_stop_rgba(0.0, 38.0 / 255.0, 38.0 / 255.0, 48.0 / 255.0, 0.84);
     body.add_color_stop_rgba(0.45, 18.0 / 255.0, 18.0 / 255.0, 24.0 / 255.0, 0.90);
@@ -246,7 +314,7 @@ fn draw_liquid_glass_pill(
 
     // 2. Clipped top glass lens sheen + right-edge internal refraction tint
     let _ = cr.save();
-    trace_closed_contour(cr, &pts);
+    trace_pill_path(cr, &g, active_curve);
     cr.clip();
 
     let sheen = cairo::LinearGradient::new(bx, by - 1.0, bx, by + bh * 0.44);
@@ -257,61 +325,75 @@ fn draw_liquid_glass_pill(
     cr.rectangle(bx - 6.0, by - 6.0, bw + 18.0, bh * 0.50);
     let _ = cr.fill();
 
-    let refr = cairo::RadialGradient::new(bx + bw, cy, 1.0, bx + bw - 6.0, cy, 34.0);
+    let refr = cairo::RadialGradient::new(bx + bw, g.cy, 1.0, bx + bw - 6.0, g.cy, 34.0);
     let refr_alpha = 0.20 * (0.35 + 0.65 * active_energy.max(0.25));
     refr.add_color_stop_rgba(0.0, ar, ag, ab, refr_alpha);
     refr.add_color_stop_rgba(1.0, ar, ag, ab, 0.0);
     let _ = cr.set_source(&refr);
-    cr.rectangle(bx, by - 8.0, bw + 16.0, bh + 16.0);
+    cr.rectangle(bx + bw - 42.0, by - 6.0, 56.0, bh + 12.0);
     let _ = cr.fill();
     let _ = cr.restore();
 
-    // 3. Fresnel Liquid Glass rim: crisp white specular on top/left, accent only on right flex
-    draw_fresnel_rim(cr, &pts, cy, (ar, ag, ab), frame.mode, active_energy);
+    // 3. 3-pass Fresnel Liquid Glass rim (replaces 120 per-segment strokes)
+    draw_fresnel_rim(cr, &g, &curve_buf, frame.mode, active_energy);
 }
 
 fn draw_fresnel_rim(
     cr: &cairo::Context,
-    pts: &[ContourPoint],
-    cy: f64,
-    (ar, ag, ab): Rgb,
+    g: &PillGeom,
+    right_pts: &[(f64, f64); RIGHT_CURVE_LEN],
     mode: VisualMode,
     energy: f64,
 ) {
-    let is_ready = matches!(mode, VisualMode::Ready { .. });
-    let is_notice = mode == VisualMode::Notice;
+    let (ar, ag, ab) = accent_rgb(mode);
+    let is_confirm = matches!(mode, VisualMode::Ready { .. } | VisualMode::Notice);
+    let mid = RIGHT_CURVE_LEN / 2;
     cr.set_line_cap(cairo::LineCap::Round);
-    for i in 0..pts.len() {
-        let p0 = &pts[i];
-        let p1 = &pts[(i + 1) % pts.len()];
-        let u = (p0.u + p1.u) * 0.5;
-        let is_top = (p0.y + p1.y) * 0.5 < cy;
-        let m = ((u - 0.66) / 0.34).clamp(0.0, 1.0);
-        let hot = if is_ready || is_notice {
-            0.35 + 0.65 * m * m
-        } else {
-            m * m * (0.40 + 0.60 * energy)
-        };
-        cr.move_to(p0.x, p0.y);
-        cr.line_to(p1.x, p1.y);
-        if hot > 0.06 {
-            cr.set_source_rgba(ar, ag, ab, 0.26 + hot * 0.72);
-            cr.set_line_width(1.15 + hot * 0.95);
-        } else if is_top {
-            cr.set_source_rgba(1.0, 1.0, 1.0, 0.28);
-            cr.set_line_width(1.15);
-        } else {
-            cr.set_source_rgba(1.0, 1.0, 1.0, 0.12);
-            cr.set_line_width(1.0);
-        }
+
+    if is_confirm {
+        trace_pill_path(cr, g, None);
+        cr.set_source_rgba(ar, ag, ab, 0.44);
+        cr.set_line_width(1.15);
+        let _ = cr.stroke();
+    } else {
+        // Pass 1: crisp white top specular rim
+        cr.new_sub_path();
+        cr.arc(g.cx_l, g.cy, g.r, PI, 3.0 * FRAC_PI_2);
+        trace_curve_points(cr, &right_pts[..=mid], false);
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.28);
+        cr.set_line_width(1.15);
+        let _ = cr.stroke();
+
+        // Pass 2: subtle white bottom rim
+        cr.new_sub_path();
+        trace_curve_points(cr, &right_pts[mid..], true);
+        cr.arc(g.cx_l, g.cy, g.r, FRAC_PI_2, PI);
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.12);
+        cr.set_line_width(1.0);
         let _ = cr.stroke();
     }
+
+    // Pass 3: accent Fresnel rim strictly on the right end (u > 0.68)
+    let rim_grad = cairo::LinearGradient::new(g.flex_x - 4.0, g.cy, g.bx + g.bw + 3.0, g.cy);
+    let hot = if is_confirm {
+        0.96
+    } else {
+        0.34 + 0.64 * (0.40 + 0.60 * energy)
+    };
+    rim_grad.add_color_stop_rgba(0.0, ar, ag, ab, 0.0);
+    rim_grad.add_color_stop_rgba(0.35, ar, ag, ab, hot * 0.48);
+    rim_grad.add_color_stop_rgba(1.0, ar, ag, ab, hot);
+    cr.new_sub_path();
+    trace_curve_points(cr, right_pts, true);
+    let _ = cr.set_source(&rim_grad);
+    cr.set_line_width(1.65 + 0.35 * energy);
+    let _ = cr.stroke();
 }
 
 fn draw_radial_medallion(cr: &cairo::Context, cx: f64, cy: f64, frame: &DrawFrame<'_>) {
     let (ar, ag, ab) = accent_rgb(frame.mode);
 
-    // 1. 24 radial acoustic bars around Calliope's rim
+    // 1. 24 radial acoustic bars around Calliope's rim (batched in 1-4 strokes)
     if !matches!(frame.mode, VisualMode::Notice | VisualMode::Hidden) {
         draw_radial_bars(cr, cx, cy, frame, (ar, ag, ab));
     }
@@ -353,33 +435,57 @@ fn draw_radial_bars(
     frame: &DrawFrame<'_>,
     (ar, ag, ab): Rgb,
 ) {
-    let count = 24usize;
     let base_r = MEDALLION_R + 3.0;
     cr.set_line_width(2.0);
     cr.set_line_cap(cairo::LineCap::Round);
-    for i in 0..count {
-        let ang = (i as f64 / count as f64) * TAU - FRAC_PI_2;
-        let b = f64::from(frame.bars[i % VOICE_BAR_COUNT]);
-        let len = if frame.reduced_motion {
-            3.2
-        } else if matches!(frame.mode, VisualMode::Ready { .. }) {
-            3.8
-        } else {
-            2.4 + b * 9.5
-        };
-        let alpha = if frame.reduced_motion {
-            0.42
-        } else {
-            (0.32 + b * 0.62).clamp(0.25, 0.96)
-        };
+
+    if frame.reduced_motion || matches!(frame.mode, VisualMode::Ready { .. }) {
+        let len = if frame.reduced_motion { 3.2 } else { 3.8 };
+        let alpha = if frame.reduced_motion { 0.42 } else { 0.62 };
         cr.set_source_rgba(ar, ag, ab, alpha);
-        cr.move_to(cx + ang.cos() * base_r, cy + ang.sin() * base_r);
-        cr.line_to(
-            cx + ang.cos() * (base_r + len),
-            cy + ang.sin() * (base_r + len),
-        );
+        for &(dx, dy) in &RADIAL_DIR {
+            cr.move_to(cx + dx * base_r, cy + dy * base_r);
+            cr.line_to(cx + dx * (base_r + len), cy + dy * (base_r + len));
+        }
         let _ = cr.stroke();
+        return;
     }
+
+    let mut buckets = [0u32; 4];
+    let mut lengths = [0.0_f64; 24];
+    for (i, len_slot) in lengths.iter_mut().enumerate() {
+        let b = f64::from(frame.bars[i % VOICE_BAR_COUNT]);
+        *len_slot = 2.4 + b * 9.5;
+        let bucket = (b * 3.99).clamp(0.0, 3.0) as usize;
+        buckets[bucket] |= 1u32 << i;
+    }
+
+    for (bucket, &mask) in buckets.iter().enumerate() {
+        if mask == 0 {
+            continue;
+        }
+        cr.set_source_rgba(ar, ag, ab, BAR_BUCKET_ALPHA[bucket]);
+        stroke_bar_bucket(cr, cx, cy, base_r, mask, &lengths);
+    }
+}
+
+fn stroke_bar_bucket(
+    cr: &cairo::Context,
+    cx: f64,
+    cy: f64,
+    base_r: f64,
+    mask: u32,
+    lengths: &[f64; 24],
+) {
+    for (i, &(dx, dy)) in RADIAL_DIR.iter().enumerate() {
+        if (mask & (1u32 << i)) == 0 {
+            continue;
+        }
+        let r1 = base_r + lengths[i];
+        cr.move_to(cx + dx * base_r, cy + dy * base_r);
+        cr.line_to(cx + dx * r1, cy + dy * r1);
+    }
+    let _ = cr.stroke();
 }
 
 fn draw_calliope_bust(
@@ -435,7 +541,6 @@ fn draw_chin_chip(cr: &cairo::Context, cx: f64, cy: f64, frame: &DrawFrame<'_>) 
     cr.set_line_width(1.0);
     let _ = cr.stroke();
 
-    // Minimal state icon inside the chin chip (only when Thinking / Ready / Notice!)
     match frame.mode {
         VisualMode::Thinking { .. } => {
             let ix = x + 10.5;

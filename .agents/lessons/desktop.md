@@ -25,3 +25,5 @@ paths:
   [PR #36 · 2026-07-09](https://github.com/pickforge/lalia/pull/36#discussion_r3555501745) [PR #36 · 2026-07-10](https://github.com/pickforge/lalia/pull/36#discussion_r3555591093) _Enforced:_ review
 - Pass settings into parallel tests or set the child process environment. Process-wide changes can affect a different test.
   [PR #7 · 2026-07-05](https://github.com/pickforge/lalia/pull/7#discussion_r3525624432) _Enforced:_ rust-process-env
+- Wrap a GTK4 `Fixed` scrolling label inside a `ScrolledWindow` with `PolicyType::External` and `propagate_natural_width(false)`, and offset it with `set_child_transform` so wide text never expands the overlay or clamps negative offsets.
+  _Session review · 2026-12-16_ _Enforced:_ review

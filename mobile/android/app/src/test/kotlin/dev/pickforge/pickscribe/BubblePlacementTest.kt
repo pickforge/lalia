@@ -88,5 +88,25 @@ class BubblePlacementTest {
         assertEquals("oversized", captionTail("an oversized", 4))
         assertEquals(11, commonPrefixLength("Hello world", "Hello world again"))
         assertEquals(6, commonPrefixLength("Hello world", "Hello there"))
+        val prev = "primeira parte longa do ditado que vai deslizando suavemente pela esquerda"
+        val next = "longa do ditado que vai deslizando suavemente pela esquerda e continua agora"
+        val patch = reconcileStream(prev, next)
+        assertEquals(15, patch.droppedChars)
+        assertEquals(prev.length - 15, patch.keptPrefix)
+        val revised = "longa do ditado que vai deslizando suave pela esquerda e continua agora"
+        val revPatch = reconcileStream(prev, revised)
+        assertEquals(15, revPatch.droppedChars)
+        assertEquals("longa do ditado que vai deslizando suave".length, revPatch.keptPrefix)
+        val repPrev = "a gente termina a primeira parte e a gente vai deslizando suavemente pela esquerda"
+        val repNext = "a gente vai deslizando suave pela esquerda e continua agora"
+        val repPatch = reconcileStream(repPrev, repNext)
+        assertEquals(35, repPatch.droppedChars)
+        assertEquals(28, repPatch.keptPrefix)
+        val cutPrev = "Olha, quando eu começo a falar, ele apareceu aqui bonitinho, né? Aí ele vai aparecer os textos aqui, que vão começar a ser detectados"
+        val cutNext = "Aí! Aí ele vai aparecer os textos aqui, que vão começar a ser detectados agora"
+        val cutPatch = reconcileStream(cutPrev, cutNext)
+        assertTrue(cutPatch.matched)
+        assertTrue(cutPatch.droppedChars > 50)
+        assertTrue(cutPatch.keptPrefix > 50)
     }
 }
