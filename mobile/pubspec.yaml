@@ -9,6 +9,11 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  pickforge_brand:
+    git:
+      url: https://github.com/pickforge/pickforge-platform.git
+      path: packages/flutter_brand
+      ref: 8723b77d0601d27aef4b5bae9158ebbbad2ccb44
   crypto: ^3.0.6
   ffi: ^2.1.4
   path_provider: ^2.1.5
@@ -27,17 +32,3 @@ flutter:
     - assets/fonts/GFSDidot-OFL.txt
     - assets/busts/
     - assets/branding/calliope.png
-  fonts:
-    - family: GFS Didot
-      fonts:
-        - asset: assets/fonts/GFSDidot-Regular.ttf
-    - family: Geist
-      fonts:
-        - asset: assets/fonts/Geist-Regular.ttf
-        - asset: assets/fonts/Geist-Medium.ttf
-          weight: 500
-        - asset: assets/fonts/Geist-SemiBold.ttf
-          weight: 600
-    - family: GeistMono
-      fonts:
-        - asset: assets/fonts/GeistMono-Regular.ttf

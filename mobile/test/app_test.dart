@@ -3,7 +3,12 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pickforge_brand/pickforge_brand.dart';
+import 'package:pickforge_lalia/history.dart';
 import 'package:pickforge_lalia/main.dart';
+import 'package:pickforge_lalia/models.dart';
+import 'package:pickforge_lalia/settings.dart';
+import 'package:pickforge_lalia/ui/models_screen.dart';
 import 'package:pickforge_lalia/services.dart';
 import 'package:pickforge_lalia/ui/theme.dart';
 
@@ -38,7 +43,190 @@ Future<Services> start(WidgetTester tester, {bool onboarded = true}) async {
   return services!;
 }
 
+class _Downloads extends ModelManager {
+  _Downloads(super.support);
+  bool installed = false;
+  double? progress;
+  String? error;
+
+  @override
+  bool isDownloaded(SpeechModel model) => installed && model == largeTurbo;
+
+  @override
+  double? progressOf(SpeechModel model) => model.name == 'Small' ? progress : null;
+
+  @override
+  String? errorOf(SpeechModel model) => model.name == 'Small' ? error : null;
+
+  @override
+  Future<bool> download(SpeechModel model) async {
+    expect(model.name, 'Small');
+    error = null;
+    progress = .5;
+    notifyListeners();
+    return false;
+  }
+
+  @override
+  void cancel(SpeechModel model) {
+    expect(model.name, 'Small');
+    progress = null;
+    notifyListeners();
+  }
+
+  void fail() {
+    progress = null;
+    error = 'No connection';
+    notifyListeners();
+  }
+}
+
+class _PickerServices extends Fake implements Services {
+  _PickerServices(Directory dir) : models = _Downloads(dir), settings = SettingsStore(dir);
+
+  @override
+  final _Downloads models;
+  @override
+  final SettingsStore settings;
+}
+
 void main() {
+  testWidgets('Small keeps its neighbors and scroll offset through cancel, error and retry', (
+    tester,
+  ) async {
+    final dir = Directory.systemTemp.createTempSync();
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final services = _PickerServices(dir);
+    tester.view.physicalSize = const Size(320, 540);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ServicesScope(
+        services: services,
+        child: MaterialApp(
+          theme: buildTheme(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(disableAnimations: true),
+            child: child!,
+          ),
+          home: const ModelsScreen(),
+        ),
+      ),
+    );
+    await tester.drag(find.byType(ListView), const Offset(0, -100));
+    await tester.pumpAndSettle();
+    final row = find.widgetWithText(ModelDownload, 'Small');
+    final download = find.descendant(of: row, matching: find.byTooltip('Download'));
+    final position = Scrollable.of(tester.element(row)).position;
+    final offset = position.pixels;
+    expect(offset, greaterThan(0));
+    final above = tester.getTopLeft(find.text('Base'));
+    final before = tester.getTopLeft(find.text('Medium'));
+    void stable() {
+      expect(tester.getTopLeft(find.text('Base')), above);
+      expect(tester.getTopLeft(find.text('Medium')), before);
+      expect(position.pixels, offset);
+    }
+
+    await tester.tap(download);
+    await tester.pump();
+    expect(find.text('Download Small?'), findsOneWidget);
+    expect(ModalRoute.of(tester.element(find.byType(Dialog)))!.animation!.isCompleted, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+    expect(
+      tester
+          .widget<ForgeButton>(find.descendant(of: row, matching: find.byType(ForgeButton)))
+          .focusNode!
+          .hasFocus,
+      isTrue,
+    );
+    stable();
+
+    await tester.tap(download);
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+    stable();
+
+    services.models.installed = true;
+    await tester.tap(download);
+    await tester.pump();
+    expect(find.text('50%'), findsOneWidget);
+    stable();
+    await tester.tap(find.byTooltip('Cancel'));
+    await tester.pump();
+    expect(download, findsOneWidget);
+    stable();
+    await tester.tap(download);
+    await tester.pump();
+    services.models.fail();
+    await tester.pump();
+    expect(find.text('No connection'), findsOneWidget);
+    stable();
+    await tester.tap(find.byTooltip('Retry'));
+    await tester.pump();
+    expect(find.text('50%'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 100));
+    stable();
+    await tester.pumpAndSettle();
+    stable();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(download, findsOneWidget);
+    stable();
+  });
+
+  testWidgets('only the newest dictation has inline Copy, even when searching', (tester) async {
+    fakePlatform(service: true);
+    final services = await start(tester);
+    final latest = services.history.items.first;
+    await tester.runAsync(() async {
+      await services.history.restore(
+        HistoryItem(
+          id: '2',
+          at: latest.at.subtract(const Duration(days: 1)),
+          text: 'Previous day',
+          transcript: 'Previous day',
+          audioMs: 800,
+        ),
+      );
+    });
+    await tester.pumpWidget(LaliaApp(services: services));
+    await tester.pumpAndSettle();
+    expect(find.text('Previous day'), findsOneWidget);
+    expect(find.text('TODAY'), findsOneWidget);
+    expect(find.text('YESTERDAY'), findsOneWidget);
+    expect(find.text('Olá mundo'), findsOneWidget);
+    expect(find.byType(Dismissible), findsNWidgets(2));
+    final copy = find.byTooltip('Copy');
+    expect(copy, findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('1')), matching: copy), findsOneWidget);
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (
+      call,
+    ) async {
+      if (call.method == 'Clipboard.setData') copied = call.arguments['text'] as String;
+      return null;
+    });
+    await tester.tap(copy);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(copied, latest.text);
+    expect(find.byTooltip('Copied'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+    await tester.pump(const Duration(milliseconds: 1400));
+    expect(copy, findsOneWidget);
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'previous');
+    await tester.pump();
+    expect(find.text('Previous day'), findsOneWidget);
+    expect(copy, findsNothing);
+  });
+
   testWidgets('first launch shows setup, and skipping it opens History', (tester) async {
     fakePlatform(service: false);
     final services = await start(tester, onboarded: false);
