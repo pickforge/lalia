@@ -252,7 +252,7 @@ class BubbleView(context: Context) : View(context) {
         private val EMBER = Color.parseColor("#FF7A1A")
         private val MARBLE = Color.parseColor("#E9E6DF")
         private val TEXT = Color.parseColor("#F2F2F3")
-        private val BODY_TOP = Color.parseColor("#17171A")
-        private val BODY_BOTTOM = Color.parseColor("#0A0A0B")
+        private val BODY_TOP = Color.parseColor("#353538")
+        private val BODY_BOTTOM = Color.parseColor("#222225")
     }
 }

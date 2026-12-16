@@ -18,7 +18,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowManager
-import android.view.animation.DecelerateInterpolator
+import android.view.animation.PathInterpolator
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.annotation.RequiresApi
@@ -195,7 +195,7 @@ class Bubble(
         if (x == restX && y == restY) return
         settle = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = SETTLE_MS
-            interpolator = DecelerateInterpolator(2f)
+            interpolator = PathInterpolator(0.28f, 0.76f, 0.24f, 1f)
             addUpdateListener {
                 val progress = it.animatedValue as Float
                 params.x = x + ((restX - x) * progress).roundToInt()
@@ -479,11 +479,11 @@ class Bubble(
         private const val TARGET_DP = 64
         private const val TARGET_MARGIN_DP = 96
         private const val EDGE_MARGIN_DP = 8
-        private const val SETTLE_MS = 220L
+        private const val SETTLE_MS = 360L
         private const val HINT_MS = 3_000L
         private val TEXT = Color.parseColor("#F2F2F3")
         private val EMBER = Color.parseColor("#FF7A1A")
-        private val PANEL = Color.parseColor("#F20F0F11")
+        private val PANEL = Color.parseColor("#F2353538")
         private val BORDER = Color.parseColor("#1AFFFFFF")
         private val RIPPLE = Color.parseColor("#24F2F2F3")
     }
