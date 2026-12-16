@@ -1856,6 +1856,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
+name = "pickforge-cli-ui"
+version = "0.1.0"
+source = "git+https://github.com/pickforge/pickforge-platform.git?rev=c4a883edee3f4abc329d733bdd2587d1401be683#c4a883edee3f4abc329d733bdd2587d1401be683"
+
+[[package]]
 name = "pickforge-lalia"
 version = "0.4.0"
 dependencies = [
@@ -1871,6 +1876,7 @@ dependencies = [
  "liblzma",
  "minisign",
  "minisign-verify",
+ "pickforge-cli-ui",
  "pickforge-ui-tokens",
  "reqwest",
  "semver",

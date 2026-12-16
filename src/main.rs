@@ -178,11 +178,54 @@ fn main() -> ExitCode {
     let name = invoked_name();
     let matches = Cli::command().name(name).get_matches();
     let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|err| err.exit());
+    maybe_show_first_launch(name, &cli);
     match run(cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             eprintln!("{name}: {err:#}");
             ExitCode::FAILURE
+        }
+    }
+}
+
+fn is_interactive_first_launch_cmd(cmd: &Option<Cmd>) -> bool {
+    match cmd {
+        Some(Cmd::History { json: false, .. })
+        | Some(Cmd::Dict { json: false, .. })
+        | Some(Cmd::Suggestions { json: false, .. })
+        | Some(Cmd::Update { .. })
+        | Some(Cmd::Review)
+        | Some(Cmd::Toggle { .. })
+        | Some(Cmd::Cancel) => true,
+        None
+        | Some(Cmd::Daemon)
+        | Some(Cmd::Status)
+        | Some(Cmd::Watch)
+        | Some(Cmd::History { json: true, .. })
+        | Some(Cmd::Dict { json: true, .. })
+        | Some(Cmd::Suggestions { json: true, .. })
+        | Some(Cmd::Uninstall { .. })
+        | Some(Cmd::Mcp)
+        | Some(Cmd::Transcribe { .. })
+        | Some(Cmd::Clean { .. }) => false,
+    }
+}
+
+fn maybe_show_first_launch(name: &str, cli: &Cli) {
+    if name != "lalia" || !is_interactive_first_launch_cmd(&cli.command) {
+        return;
+    }
+    let env = pickforge_cli_ui::TerminalEnv::detect_stderr(pickforge_cli_ui::ColorChoice::Auto);
+    if pickforge_cli_ui::should_show_first_launch(
+        pickforge_cli_ui::Product::Lalia,
+        pickforge_cli_ui::InvocationKind::InteractiveCommand,
+        env,
+        None,
+    ) {
+        let sig =
+            pickforge_cli_ui::render_signature(pickforge_cli_ui::Product::Lalia, None, env, 0);
+        if !sig.is_empty() {
+            eprintln!("{sig}");
         }
     }
 }
