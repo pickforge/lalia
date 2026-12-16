@@ -7,6 +7,8 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
@@ -15,28 +17,27 @@ import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.Layout
-import android.text.SpannableStringBuilder
-import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextPaint
-import android.text.style.ForegroundColorSpan
+import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import android.view.animation.PathInterpolator
-import android.widget.FrameLayout
-import android.widget.TextView
 import dev.pickforge.pickscribe.BubblePlacement.Area
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.sin
 
 /**
  * Pure Liquid Glass text capsule for mobile dictation.
- * Shows up to two clean lines of live text with zero chrome inside the pill,
- * Ember-to-Ink cooling on newly arriving glyphs, and a subtle G2 liquid flex
- * focused strictly on the right edge (u > 0.68).
+ * Anchors text to the flexing right accent edge and pulls words continuously from right
+ * to left with a soft left-edge dissolve mask, Ember-to-Ink cooling, and analytical
+ * G2 right-edge mercury flex (u > 0.68).
  */
 class Caption(private val context: Context, private val params: WindowManager.LayoutParams) {
     private enum class Style { LIVE, READY, NOTICE }
@@ -69,17 +70,24 @@ class Caption(private val context: Context, private val params: WindowManager.La
         keyboardTop: Int?,
         raw: Boolean = false,
     ) {
-        val cleaned = text.trim().replace(WHITESPACE, " ")
+        val cleaned = keepRibbonTail(text.trim().replace(WHITESPACE, " "))
         this.raw = raw
         this.style = Style.LIVE
         if (cleaned != this.text) {
-            val common = commonPrefixLength(this.text, cleaned)
-            if (cleaned.length > common) {
-                freshStart = common
+            val patch = reconcileStream(this.text, cleaned)
+            val droppedPx = if (patch.droppedChars > 0) {
+                pill?.measurePrefix(this.text, patch.droppedChars) ?: 0f
+            } else {
+                0f
+            }
+            if (cleaned.length > patch.keptPrefix) {
+                freshStart = patch.keptPrefix
                 freshAtMs = SystemClock.uptimeMillis()
+            } else {
+                freshStart = cleaned.length
             }
             this.text = cleaned
-            pill?.pulseRightEdge(raw, reducedMotion())
+            pill?.onLiveStreamUpdated(cleaned, freshStart, freshAtMs, droppedPx, raw, reducedMotion())
         }
         this.keyboardTop = keyboardTop
         place(bubble, area)
@@ -90,7 +98,7 @@ class Caption(private val context: Context, private val params: WindowManager.La
         this.style = Style.READY
         val view = pill ?: return
         animation?.cancel()
-        view.setStaticMode(raw = raw, notice = false, ready = true)
+        view.setReady(raw)
         if (params.width > 0 && ::placement.isInitialized) {
             render(view, params.width)
         }
@@ -109,7 +117,7 @@ class Caption(private val context: Context, private val params: WindowManager.La
         this.freshAtMs = 0L
         this.keyboardTop = keyboardTop
         animation?.cancel()
-        pill?.setStaticMode(raw = false, notice = true, ready = false)
+        pill?.setNotice(cleaned)
         place(bubble, area)
     }
 
@@ -125,32 +133,32 @@ class Caption(private val context: Context, private val params: WindowManager.La
             return
         }
         val view = pill ?: create()
-        if (style != Style.LIVE) {
-            view.setStaticMode(raw = raw, notice = style == Style.NOTICE, ready = style == Style.READY)
-        }
         placement = CaptionPlacement(area.area(), bubble.area(), keyboardTop, dp(10))
         val limit = placement.limit(dp(288))
-        val suffix = if (style == Style.LIVE) CARET_SUFFIX else ""
-        val horizPad = view.horizontalChromePx()
-        val measured = ceil(view.labelPaint.measureText(text + suffix)).toInt()
-        val natural = measured + horizPad + dp(4)
+        val measured = ceil(view.measureDisplayWidth(text, style == Style.LIVE)).toInt()
+        val natural = measured + view.horizontalChromePx() + dp(4)
         val width = minOf(limit, natural).coerceAtLeast(dp(64))
+        val effectiveWidth = if (style == Style.LIVE && params.width > 0) {
+            maxOf(width, minOf(params.width, limit))
+        } else {
+            width
+        }
         val start = captionStart(
             params.width,
-            width,
+            effectiveWidth,
             limit,
             reducedMotion() || style != Style.LIVE,
         )
-        if (width == target && animation?.isRunning == true && start == params.width && start != width) {
+        if (effectiveWidth == target && animation?.isRunning == true && start == params.width && start != effectiveWidth) {
             render(view, start)
             return
         }
         animation?.cancel()
-        target = width
+        target = effectiveWidth
         render(view, start)
-        if (start == width) return
-        animation = ValueAnimator.ofInt(start, width).apply {
-            duration = 320
+        if (start == effectiveWidth) return
+        animation = ValueAnimator.ofInt(start, effectiveWidth).apply {
+            duration = 280
             interpolator = PathInterpolator(0.24f, 0.80f, 0.24f, 1f)
             addUpdateListener { render(view, it.animatedValue as Int) }
             start()
@@ -169,32 +177,22 @@ class Caption(private val context: Context, private val params: WindowManager.La
 
     private fun render(view: LiquidGlassCaptionView, width: Int) {
         val room = (width - view.horizontalChromePx()).coerceAtLeast(1)
-        val showCaret = style == Style.LIVE
-        val (shown, trimmedPrefix) = fitTwoLines(text, view.labelPaint, room, showCaret)
-        val adjustedFresh = (freshStart - trimmedPrefix).coerceIn(0, shown.length)
-        view.refreshStyledText(
-            shown = shown,
-            freshStart = adjustedFresh,
-            freshAtMs = freshAtMs,
-            raw = raw,
-            ready = style == Style.READY,
-            notice = style == Style.NOTICE,
-        )
-
-        val displayForHeight = if (showCaret) shown + CARET_SUFFIX else shown
-        val lineCount = countLines(displayForHeight, view.labelPaint, room).coerceIn(1, MAX_LINES)
-        val height = lineCount * view.labelLineHeight() + view.verticalChromePx()
+        val height = if (style == Style.NOTICE) {
+            view.setNoticeLayout(text, room)
+        } else {
+            view.singleLineHeightPx()
+        }
         val (x, y) = placement.position(width, height)
         params.width = width
         params.height = height
         params.x = x
         params.y = y
         if (pill == null) {
+            if (style == Style.LIVE) {
+                view.onLiveStreamUpdated(text, freshStart, freshAtMs, 0f, raw, reducedMotion())
+            }
             windows.addView(view, params)
             pill = view
-            if (style == Style.LIVE) {
-                view.pulseRightEdge(raw, reducedMotion())
-            }
         } else {
             windows.updateViewLayout(view, params)
         }
@@ -215,59 +213,25 @@ class Caption(private val context: Context, private val params: WindowManager.La
 
     private fun create() = LiquidGlassCaptionView(context, density)
 
-    private fun fitTwoLines(
-        full: String,
-        paint: TextPaint,
-        room: Int,
-        showCaret: Boolean,
-    ): Pair<String, Int> {
-        if (full.isEmpty() || room <= 0) return "" to 0
-        val suffix = if (showCaret) CARET_SUFFIX else ""
-        if (countLines(full + suffix, paint, room) <= MAX_LINES) {
-            return full to 0
-        }
-        val layout = makeLayout(full + suffix, paint, room)
-        var start = layout.getLineStart((layout.lineCount - MAX_LINES).coerceAtLeast(0))
-            .coerceIn(0, full.length)
-        while (start < full.length) {
-            val tail = full.substring(start).trimStart()
-            val candidate = "…$tail"
-            if (countLines(candidate + suffix, paint, room) <= MAX_LINES) {
-                val trimDelta = (full.length - tail.length) - 1
-                return candidate to trimDelta.coerceAtLeast(0)
-            }
-            val nextSpace = full.indexOf(' ', start + 1)
-            start = if (nextSpace in (start + 1) until full.length) {
-                nextSpace + 1
-            } else {
-                start + 1
-            }
-        }
-        return "…" to full.length
-    }
-
-    private fun countLines(text: String, paint: TextPaint, room: Int): Int {
-        if (text.isEmpty() || room <= 0) return 1
-        return makeLayout(text, paint, room).lineCount
-    }
-
-    private fun makeLayout(text: String, paint: TextPaint, room: Int): StaticLayout =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            StaticLayout.Builder.obtain(text, 0, text.length, paint, room)
-                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                .setIncludePad(false)
-                .build()
-        } else {
-            @Suppress("DEPRECATION")
-            StaticLayout(text, paint, room, Layout.Alignment.ALIGN_NORMAL, 1f, 0f, false)
-        }
-
     companion object {
-        private const val MAX_LINES = 2
         internal const val CARET_SUFFIX = " ▏"
+        private const val MAX_RIBBON_CHARS = 280
         private val WHITESPACE = Regex("\\s+")
+
+        internal fun keepRibbonTail(text: String): String {
+            if (text.length <= MAX_RIBBON_CHARS) return text
+            val cut = text.length - MAX_RIBBON_CHARS
+            val space = text.indexOf(' ', cut)
+            return if (space in cut until text.length - 1) {
+                text.substring(space + 1)
+            } else {
+                text.substring(cut)
+            }
+        }
     }
 }
+
+internal data class StreamPatch(val droppedChars: Int, val keptPrefix: Int)
 
 internal fun commonPrefixLength(a: String, b: String): Int {
     val len = minOf(a.length, b.length)
@@ -276,36 +240,65 @@ internal fun commonPrefixLength(a: String, b: String): Int {
     return i
 }
 
+internal fun reconcileStream(prev: String, next: String): StreamPatch {
+    if (prev.isEmpty()) return StreamPatch(0, 0)
+    val prefix = commonPrefixLength(prev, next)
+    var best = StreamPatch(0, prefix)
+    if (prev.length < 48 || prefix + 12 >= prev.length) return best
+    val minOverlap = minOf(12, prev.length, next.length)
+    var bestOverlap = prefix
+    for (shift in 1 until prev.length) {
+        val maxLen = minOf(prev.length - shift, next.length)
+        if (maxLen < minOverlap || maxLen <= bestOverlap) break
+        var overlap = 0
+        while (overlap < maxLen && prev[shift + overlap] == next[overlap]) overlap++
+        if (overlap >= minOverlap && overlap > bestOverlap) {
+            bestOverlap = overlap
+            best = StreamPatch(shift, overlap)
+        }
+    }
+    return best
+}
+
 /**
- * Draws the Liquid Glass capsule with curved top specular highlight, Fresnel rim,
- * and G2 Leve mercury flex restricted strictly to the right edge (u > 0.68).
+ * Direct-Canvas Liquid Glass capsule with analytical right-edge mercury contour (u > 0.68),
+ * continuous right-to-left scrolling ribbon with smoothed visualWidth, and soft left-edge dissolve.
  */
 private class LiquidGlassCaptionView(
     context: Context,
     private val density: Float,
-) : FrameLayout(context) {
+) : View(context) {
     private val padL = (15f * density).toInt()
     private val padR = (17f * density).toInt()
     private val padV = (9f * density).toInt()
     private val marginX = (4f * density).toInt()
     private val marginY = (4f * density).toInt()
+    private val fadeWidth = 28f * density
 
-    private val label = TextView(context).apply {
-        textSize = 14f
-        setTextColor(INK)
-        includeFontPadding = false
-        maxLines = 2
-        setLineSpacing(2f * density, 1f)
+    private val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_SP,
+            14f,
+            context.resources.displayMetrics,
+        )
+        color = INK
     }
-
-    val labelPaint: TextPaint get() = label.paint
-    fun labelLineHeight(): Int = label.lineHeight
-    fun horizontalChromePx(): Int = (marginX * 2) + padL + padR
-    fun verticalChromePx(): Int = (marginY * 2) + (padV * 2)
+    private val noticePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_SP,
+            13.5f,
+            context.resources.displayMetrics,
+        )
+        color = AMBER
+    }
+    private val caretWidth = textPaint.measureText(Caption.CARET_SUFFIX)
 
     private val contour = Path()
     private val sheenClip = Path()
     private val pillRect = RectF()
+    private val sheenRect = RectF()
+    private val leftCapBox = RectF()
+    private val fadeRect = RectF()
 
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.argb(90, 0, 0, 0)
@@ -318,7 +311,10 @@ private class LiquidGlassCaptionView(
     }
     private val rightGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = max(1.2f, 1.35f * density)
+        strokeWidth = max(1.2f, 1.45f * density)
+    }
+    private val leftFadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
     }
 
     private var energy = 0f
@@ -327,10 +323,14 @@ private class LiquidGlassCaptionView(
     private var ready = false
     private var notice = false
     private var reduced = false
-    private var shownText = ""
+    private var ribbonText = ""
     private var freshStart = 0
     private var freshAtMs = 0L
+    private var targetTextWidth = 0f
+    private var visualWidth = 0f
     private var lastFrameMs = 0L
+    private var noticeLayout: StaticLayout? = null
+    private var noticeRoom = -1
 
     private val animator = object : Runnable {
         override fun run() {
@@ -338,77 +338,97 @@ private class LiquidGlassCaptionView(
             val now = SystemClock.uptimeMillis()
             val dt = ((now - lastFrameMs).coerceIn(1L, 120L)) / 1000f
             lastFrameMs = now
-            var keepGoing = false
-
-            if (!reduced && energy > 0.005f) {
-                energy *= Math.exp((-6.5 * dt)).toFloat()
-                if (energy < 0.005f) energy = 0f
-                phase += dt * 7.5f
-                keepGoing = energy > 0f
-            }
-
-            val coolAge = now - freshAtMs
-            if (coolAge < COOL_MS + 60L) {
-                applyStyledText(now)
-                keepGoing = true
-            } else if (!reduced) {
-                applyStyledText(now)
-                keepGoing = true
-            }
-
+            val activeMotion = stepMotion(dt)
+            val cooling = !reduced && (now - freshAtMs) < COOL_MS + 40L
             invalidate()
-            if (keepGoing) {
-                val delay = if (energy > 0f || coolAge < COOL_MS + 60L) FRAME_MS else CARET_MS
+            val delay = if (activeMotion || cooling) FRAME_MS else CARET_MS
+            if (activeMotion || cooling || !reduced) {
                 postOnAnimationDelayed(this, delay)
             }
         }
     }
 
-    init {
-        setWillNotDraw(false)
-        setPadding(marginX + padL, marginY + padV, marginX + padR, marginY + padV)
-        addView(
-            label,
-            LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL),
-        )
+    fun horizontalChromePx(): Int = (marginX * 2) + padL + padR
+
+    fun singleLineHeightPx(): Int {
+        val fm = textPaint.fontMetrics
+        val lineH = ceil(fm.descent - fm.ascent).toInt()
+        return lineH + (marginY * 2) + (padV * 2)
     }
 
-    fun pulseRightEdge(raw: Boolean, reduced: Boolean) {
+    fun measureDisplayWidth(text: String, showCaret: Boolean): Float {
+        val base = (if (notice) noticePaint else textPaint).measureText(text)
+        return if (showCaret) base + caretWidth else base
+    }
+
+    fun measurePrefix(text: String, chars: Int): Float =
+        textPaint.measureText(text, 0, chars.coerceIn(0, text.length))
+
+    fun onLiveStreamUpdated(
+        text: String,
+        freshStart: Int,
+        freshAtMs: Long,
+        droppedPx: Float,
+        raw: Boolean,
+        reduced: Boolean,
+    ) {
+        this.ribbonText = text
+        this.freshStart = freshStart.coerceIn(0, text.length)
+        this.freshAtMs = freshAtMs
         this.raw = raw
         this.ready = false
         this.notice = false
         this.reduced = reduced
-        if (!reduced) {
-            energy = 1f
+        this.noticeLayout = null
+        val fullW = textPaint.measureText(text) + caretWidth
+        this.targetTextWidth = fullW
+        if (reduced) {
+            this.visualWidth = fullW
+        } else if (droppedPx > 0f) {
+            this.visualWidth = (this.visualWidth - droppedPx).coerceAtLeast(0f)
         }
+        if (!reduced) {
+            this.energy = 1f
+        }
+        invalidate()
         startLoop()
     }
 
-    fun setStaticMode(raw: Boolean, notice: Boolean, ready: Boolean) {
+    fun setReady(raw: Boolean) {
         this.raw = raw
-        this.notice = notice
-        this.ready = ready
+        this.ready = true
+        this.notice = false
         this.energy = 0f
+        this.targetTextWidth = textPaint.measureText(ribbonText)
+        this.visualWidth = this.targetTextWidth
         removeCallbacks(animator)
         invalidate()
     }
 
-    fun refreshStyledText(
-        shown: String,
-        freshStart: Int,
-        freshAtMs: Long,
-        raw: Boolean,
-        ready: Boolean,
-        notice: Boolean,
-    ) {
-        this.shownText = shown
-        this.freshStart = freshStart.coerceIn(0, shown.length)
-        this.freshAtMs = freshAtMs
-        this.raw = raw
-        this.ready = ready
-        this.notice = notice
-        applyStyledText(SystemClock.uptimeMillis())
-        if (!ready && !notice) startLoop()
+    fun setNotice(message: String) {
+        this.ribbonText = message
+        this.notice = true
+        this.ready = false
+        this.energy = 0f
+        this.noticeLayout = null
+        this.noticeRoom = -1
+        removeCallbacks(animator)
+        invalidate()
+    }
+
+    fun setNoticeLayout(message: String, room: Int): Int {
+        this.notice = true
+        this.ready = false
+        this.energy = 0f
+        removeCallbacks(animator)
+        if (noticeLayout == null || noticeRoom != room || ribbonText != message) {
+            ribbonText = message
+            noticeRoom = room
+            noticeLayout = buildNoticeLayout(message, room)
+        }
+        invalidate()
+        val layout = noticeLayout ?: return singleLineHeightPx()
+        return layout.height + (marginY * 2) + (padV * 2)
     }
 
     fun stopEffects() {
@@ -427,51 +447,27 @@ private class LiquidGlassCaptionView(
         postOnAnimationDelayed(animator, FRAME_MS)
     }
 
-    private fun applyStyledText(now: Long) {
-        val builder = SpannableStringBuilder(shownText)
-        if (notice) {
-            builder.setSpan(
-                ForegroundColorSpan(AMBER),
-                0,
-                builder.length,
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-            )
-            label.text = builder
-            return
+    private fun stepMotion(dt: Float): Boolean {
+        if (reduced) {
+            visualWidth = targetTextWidth
+            energy = 0f
+            return false
         }
-        if (!ready) {
-            applyFreshCooling(builder, now)
-            appendCaret(builder, now)
+        var moving = false
+        if (energy > 0.005f) {
+            energy *= exp(-6.5 * dt).toFloat()
+            if (energy < 0.005f) energy = 0f
+            phase += dt * 7.5f
+            moving = energy > 0f
         }
-        label.text = builder
-    }
-
-    private fun applyFreshCooling(builder: SpannableStringBuilder, now: Long) {
-        if (reduced || freshStart >= shownText.length) return
-        val age = (now - freshAtMs).coerceAtLeast(0L)
-        val t = (age.toFloat() / COOL_MS).coerceIn(0f, 1f)
-        if (t >= 1f) return
-        val hot = if (raw) Color.WHITE else EMBER_HOT
-        builder.setSpan(
-            ForegroundColorSpan(lerpColor(hot, INK, t)),
-            freshStart,
-            shownText.length,
-            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-        )
-    }
-
-    private fun appendCaret(builder: SpannableStringBuilder, now: Long) {
-        val base = if (raw) MARBLE else EMBER
-        val blink = reduced || ((now / 450L) % 2L == 0L)
-        val caretColor = if (blink) base else alpha(base, 0.25f)
-        val start = builder.length
-        builder.append(Caption.CARET_SUFFIX)
-        builder.setSpan(
-            ForegroundColorSpan(caretColor),
-            start,
-            builder.length,
-            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-        )
+        val diff = targetTextWidth - visualWidth
+        if (abs(diff) < 0.3f) {
+            visualWidth = targetTextWidth
+        } else {
+            visualWidth += diff * (1f - exp(-12.5 * dt).toFloat())
+            moving = true
+        }
+        return moving
     }
 
     private fun isStaticSurface(): Boolean = reduced || ready || notice
@@ -492,7 +488,28 @@ private class LiquidGlassCaptionView(
         val flexAmp = if (staticSurface) 0f else (energy * 2.2f * density)
 
         pillRect.set(left, top, left + pillW, top + pillH)
-        buildRightMercuryPath(contour, pillRect, r, flexAmp, phase)
+        buildAnalyticalMercuryPath(contour, pillRect, r, flexAmp, phase)
+
+        drawGlassSurface(canvas, pillRect, r, flexAmp)
+        if (notice) {
+            drawNoticeText(canvas, left + padL, top + padV)
+        } else {
+            drawRibbonText(canvas, left + padL, right - padR, top, bottom)
+        }
+    }
+
+    private fun drawGlassSurface(
+        canvas: Canvas,
+        bounds: RectF,
+        r: Float,
+        flexAmp: Float,
+    ) {
+        val left = bounds.left
+        val top = bounds.top
+        val right = bounds.right
+        val bottom = bounds.bottom
+        val pillW = bounds.width()
+        val pillH = bounds.height()
 
         canvas.save()
         canvas.translate(0f, 1.5f * density)
@@ -507,21 +524,6 @@ private class LiquidGlassCaptionView(
         )
         canvas.drawPath(contour, fillPaint)
 
-        drawTopSheen(canvas, left, top, right + flexAmp + 2f * density, pillH, r)
-
-        rimPaint.color = if (notice) alpha(AMBER, 0.52f) else alpha(Color.WHITE, 0.18f)
-        canvas.drawPath(contour, rimPaint)
-        drawRightAccentRim(canvas, right, top + pillH / 2f, pillW, pillH)
-    }
-
-    private fun drawTopSheen(
-        canvas: Canvas,
-        left: Float,
-        top: Float,
-        right: Float,
-        pillH: Float,
-        r: Float,
-    ) {
         sheenPaint.shader = LinearGradient(
             left, top, left, top + pillH * 0.48f,
             alpha(Color.WHITE, 0.14f), Color.TRANSPARENT,
@@ -529,11 +531,15 @@ private class LiquidGlassCaptionView(
         )
         canvas.save()
         canvas.clipPath(contour)
-        pillRect.set(left, top, right, top + pillH * 0.48f)
+        sheenRect.set(left, top, right + flexAmp + 2f * density, top + pillH * 0.48f)
         sheenClip.reset()
-        sheenClip.addRoundRect(pillRect, r, r, Path.Direction.CW)
+        sheenClip.addRoundRect(sheenRect, r, r, Path.Direction.CW)
         canvas.drawPath(sheenClip, sheenPaint)
         canvas.restore()
+
+        rimPaint.color = if (notice) alpha(AMBER, 0.52f) else alpha(Color.WHITE, 0.18f)
+        canvas.drawPath(contour, rimPaint)
+        drawRightAccentRim(canvas, right, top + pillH / 2f, pillW, pillH)
     }
 
     private fun drawRightAccentRim(
@@ -560,7 +566,91 @@ private class LiquidGlassCaptionView(
         canvas.drawPath(contour, rightGlowPaint)
     }
 
-    private fun buildRightMercuryPath(
+    private fun drawNoticeText(canvas: Canvas, x: Float, y: Float) {
+        val layout = noticeLayout ?: return
+        canvas.save()
+        canvas.translate(x, y)
+        layout.draw(canvas)
+        canvas.restore()
+    }
+
+    private fun drawRibbonText(
+        canvas: Canvas,
+        innerLeft: Float,
+        innerRight: Float,
+        top: Float,
+        bottom: Float,
+    ) {
+        if (ribbonText.isEmpty() || innerRight <= innerLeft) return
+        val textX = innerRight - visualWidth
+        val needsFade = textX < innerLeft + fadeWidth
+        val save = if (needsFade) {
+            canvas.saveLayer(innerLeft, top, innerRight, bottom, null)
+        } else {
+            canvas.save()
+        }
+        canvas.clipRect(innerLeft, top, innerRight, bottom)
+
+        val fm = textPaint.fontMetrics
+        val baseline = (top + bottom) * 0.5f - (fm.ascent + fm.descent) * 0.5f
+        val now = SystemClock.uptimeMillis()
+        drawRibbonSegments(canvas, textX, baseline, now)
+
+        if (needsFade) {
+            leftFadePaint.shader = LinearGradient(
+                innerLeft, 0f, innerLeft + fadeWidth, 0f,
+                Color.TRANSPARENT, Color.BLACK,
+                Shader.TileMode.CLAMP,
+            )
+            fadeRect.set(innerLeft, top, innerLeft + fadeWidth, bottom)
+            canvas.drawRect(fadeRect, leftFadePaint)
+        }
+        canvas.restoreToCount(save)
+    }
+
+    private fun drawRibbonSegments(canvas: Canvas, startX: Float, baseline: Float, now: Long) {
+        val split = freshStart.coerceIn(0, ribbonText.length)
+        var cursorX = startX
+        if (split > 0) {
+            textPaint.color = INK
+            canvas.drawText(ribbonText, 0, split, cursorX, baseline, textPaint)
+            cursorX += textPaint.measureText(ribbonText, 0, split)
+        }
+        if (split < ribbonText.length) {
+            textPaint.color = coolingColor(now)
+            canvas.drawText(ribbonText, split, ribbonText.length, cursorX, baseline, textPaint)
+            cursorX += textPaint.measureText(ribbonText, split, ribbonText.length)
+        }
+        if (!ready) {
+            val base = if (raw) MARBLE else EMBER
+            val blink = reduced || ((now / CARET_MS) % 2L == 0L)
+            textPaint.color = if (blink) base else alpha(base, 0.25f)
+            canvas.drawText(Caption.CARET_SUFFIX, cursorX, baseline, textPaint)
+        }
+    }
+
+    private fun coolingColor(now: Long): Int {
+        if (ready || reduced) return INK
+        val age = (now - freshAtMs).coerceAtLeast(0L)
+        val t = (age.toFloat() / COOL_MS).coerceIn(0f, 1f)
+        if (t >= 1f) return INK
+        val hot = if (raw) Color.WHITE else EMBER_HOT
+        return lerpColor(hot, INK, t)
+    }
+
+    private fun buildNoticeLayout(text: String, room: Int): StaticLayout =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            StaticLayout.Builder.obtain(text, 0, text.length, noticePaint, room)
+                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setMaxLines(2)
+                .setIncludePad(false)
+                .build()
+        } else {
+            @Suppress("DEPRECATION")
+            StaticLayout(text, noticePaint, room, Layout.Alignment.ALIGN_CENTER, 1f, 0f, false)
+        }
+
+    private fun buildAnalyticalMercuryPath(
         out: Path,
         bounds: RectF,
         r: Float,
@@ -572,63 +662,51 @@ private class LiquidGlassCaptionView(
             out.addRoundRect(bounds, r, r, Path.Direction.CW)
             return
         }
-
         val left = bounds.left
         val top = bounds.top
         val w = bounds.width()
         val h = bounds.height()
         val cxL = left + r
-        val cxR = left + w - r
-        val cyT = top + r
-        val cyB = top + h - r
-        val steps = 16
+        val cxR = (left + w - r).coerceAtLeast(cxL)
+        val flexX = (left + w * FLEX_START_U).coerceIn(cxL, cxR)
+        val cy = top + h * 0.5f
 
-        out.moveTo(cxL, top)
-        for (i in 1..steps) {
-            val frac = i.toFloat() / steps
-            val x = cxL + (cxR - cxL) * frac
+        leftCapBox.set(left, top, left + 2f * r, top + h)
+        out.arcTo(leftCapBox, 90f, 180f, true)
+        out.lineTo(flexX, top)
+
+        val shoulderSteps = 3
+        for (i in 1..shoulderSteps) {
+            val x = flexX + (cxR - flexX) * (i.toFloat() / shoulderSteps)
             val u = (x - left) / w
-            val dy = rightFlex(u, amp, phase, topEdge = true)
-            out.lineTo(x, top + dy)
+            out.lineTo(x, top + rightFlex(u, amp, phase, topEdge = true))
         }
 
-        val capSteps = 12
+        val capSteps = 10
         for (i in 0..capSteps) {
             val a = (-PI / 2.0) + (i.toDouble() / capSteps) * PI
             val cosA = cos(a).toFloat()
             val sinA = sin(a).toFloat()
             val wobble = amp * (0.72f + 0.28f * sin(phase + sinA * 2.2f))
-            val x = cxR + (r + wobble * cosA) * cosA
-            val y = (if (sinA < 0f) cyT else cyB) + r * sinA
-            out.lineTo(x, y)
+            out.lineTo(cxR + (r + wobble * cosA) * cosA, cy + r * sinA)
         }
 
-        for (i in 1..steps) {
-            val frac = 1f - (i.toFloat() / steps)
-            val x = cxL + (cxR - cxL) * frac
+        for (i in 1..shoulderSteps) {
+            val x = cxR - (cxR - flexX) * (i.toFloat() / shoulderSteps)
             val u = (x - left) / w
-            val dy = rightFlex(u, amp, phase, topEdge = false)
-            out.lineTo(x, top + h + dy)
+            out.lineTo(x, top + h + rightFlex(u, amp, phase, topEdge = false))
         }
 
-        for (i in 1..capSteps) {
-            val a = (PI / 2.0) + (i.toDouble() / capSteps) * PI
-            val cosA = cos(a).toFloat()
-            val sinA = sin(a).toFloat()
-            val x = cxL + r * cosA
-            val y = (if (sinA < 0f) cyT else cyB) + r * sinA
-            out.lineTo(x, y)
-        }
+        out.lineTo(cxL, top + h)
         out.close()
     }
 
     private fun rightFlex(u: Float, amp: Float, phase: Float, topEdge: Boolean): Float {
-        if (u <= 0.68f) return 0f
-        val k = ((u - 0.68f) / 0.32f).coerceIn(0f, 1f)
+        if (u <= FLEX_START_U) return 0f
+        val k = ((u - FLEX_START_U) / (1f - FLEX_START_U)).coerceIn(0f, 1f)
         val env = k * k * (3f - 2f * k)
         val sign = if (topEdge) -1f else 1f
-        val wave = 0.55f + 0.45f * sin(phase + u * 8f)
-        return sign * amp * 0.45f * env * wave
+        return sign * amp * 0.45f * env * (0.55f + 0.45f * sin(phase + u * 8f))
     }
 
     private fun lerpColor(a: Int, b: Int, t: Float): Int {
@@ -642,6 +720,7 @@ private class LiquidGlassCaptionView(
         (color and 0xFFFFFF) or ((alpha * 255f).toInt().coerceIn(0, 255) shl 24)
 
     companion object {
+        private const val FLEX_START_U = 0.68f
         private const val COOL_MS = 320L
         private const val FRAME_MS = 30L
         private const val CARET_MS = 450L
