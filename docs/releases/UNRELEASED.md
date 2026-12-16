@@ -1,27 +1,13 @@
-# Pickforge Lalia 0.4.0
+# Lalia 0.4.1
 
-PickScribe adopts Pickforge Studio Brand v3 ("Marble and Ember") and becomes
-**Pickforge Lalia** (`lalia`), with a standalone installer, signed self-update
-continuity across the rename, and updated desktop and Android surfaces.
+Desktop updates preserve dictation data. The Calliope portrait now uses an orange waveform on desktop and in the Android launcher and bubble.
 
-## Desktop
+## Included changes
 
-- **Brand v3 ("Marble and Ember") & rename to Pickforge Lalia**: Adopted the
-  Brand v3 Plate artwork, studio Colophon, Calliope portraits with an orange waveform, GTK4
-  Presence/Plinth overlay styling, and Omarchy bar widget (`pickforge.lalia`).
-- **Seamless rename continuity**: Crate `pickforge-lalia`, binary `lalia` with
-  `pickscribe` symlink/argv[0] compatibility shim, `lalia.service` with
-  `Alias=pickscribe.service`, automatic legacy v0.3.x binary and unit migration
-  on startup, and a transition release archive that keeps existing
-  `pickforge.pickscribe` Omarchy bar placements working.
-- **Standalone installer (`scripts/install.sh`)**: POSIX installer requiring no
-  `sudo`, with mandatory `minisign` signature verification and exact SHA-256
-  checks from the verified `update.json` manifest.
-
-## Android
-
-- **Brand v3 mobile refresh**: Marble and Ember theme, GFS Didot display
-  typography, Calliope launcher, splash and idle bubble icons, and `CalliopeBust` artwork.
-- **Display rename with in-place upgrades**: App display name updated to
-  **Lalia** (`pickforge_lalia` Dart package) while keeping `applicationId`
-  `dev.pickforge.pickscribe` for direct in-place updates.
+- `54b56aa` `feat(mobile): adopt pickforge_brand v0.1.0, inline model download, compact history, and adaptive caption (#149)`
+- `74f7c8d` `feat(overlay): adopt pickforge-ui-tokens v3.2 voice capsule and smooth width (#148)`
+- `a28b8e4` `docs(lessons): route review feedback by changed files (#147)`
+- `ef4cc5f` `docs(lalia): clarify dictation setup and privacy controls (#142)`
+- `dbbda5d` `feat(brand): identify Lalia by its waveform`
+- `9ceb099` `feat(desktop): preserve dictation data across updates and removal`
+- `3bf62e6` `feat(brand): use Calliope across Lalia and release pages (#141)`
