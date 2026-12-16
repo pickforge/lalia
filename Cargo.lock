@@ -1871,6 +1871,7 @@ dependencies = [
  "liblzma",
  "minisign",
  "minisign-verify",
+ "pickforge-ui-tokens",
  "reqwest",
  "semver",
  "serde",
@@ -1880,6 +1881,11 @@ dependencies = [
  "toml",
  "whisper-rs",
 ]
+
+[[package]]
+name = "pickforge-ui-tokens"
+version = "0.1.0"
+source = "git+https://github.com/pickforge/pickforge-platform.git?rev=97497438f04d582b9c78fdc0726eaa0fef3f06cf#97497438f04d582b9c78fdc0726eaa0fef3f06cf"
 
 [[package]]
 name = "pin-project-lite"
