@@ -1862,7 +1862,7 @@ source = "git+https://github.com/pickforge/pickforge-platform.git?rev=c4a883edee
 
 [[package]]
 name = "pickforge-lalia"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "async-channel",
