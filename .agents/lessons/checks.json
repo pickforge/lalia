@@ -1,0 +1,20 @@
+[
+  {
+    "id": "whisper-prompt-tokens",
+    "level": "FAIL",
+    "title": "Use set_tokens to avoid leaking the Whisper prompt",
+    "files": "^src/.*\\.rs$",
+    "pattern": "\\.set_initial_prompt\\s*\\(",
+    "exclude": "^\\s*//",
+    "lesson": "desktop.md#desktop-dictation"
+  },
+  {
+    "id": "rust-process-env",
+    "level": "WARN",
+    "title": "Check for process environment changes in parallel tests",
+    "files": "^(src|tests)/.*\\.rs$",
+    "pattern": "env::(set_var|remove_var)\\s*\\(",
+    "exclude": "^\\s*//",
+    "lesson": "desktop.md#desktop-dictation"
+  }
+]
