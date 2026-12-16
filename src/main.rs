@@ -1,4 +1,5 @@
 mod audio;
+mod calliope_art;
 mod cleanup;
 mod config;
 mod control;
@@ -9,6 +10,7 @@ mod live;
 mod mcp;
 mod output;
 mod overlay;
+mod overlay_draw;
 mod pauses;
 mod pipeline;
 mod review;

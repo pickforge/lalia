@@ -65,7 +65,7 @@ class Bubble(
         attachGestures()
     }
 
-    private fun sizePx() = (prefs.sizeDp * density).toInt()
+    private fun sizePx() = ((prefs.sizeDp + HALO_PAD_DP) * density).toInt()
 
     /** Where the bubble is on screen, for windows placed beside it. */
     val frame get() = Rect(params.x, params.y, params.x + params.width, params.y + params.height)
@@ -476,6 +476,8 @@ class Bubble(
     }
 
     companion object {
+        // Extra canvas around the medallion for the 24 radial bars and the chin chip.
+        private const val HALO_PAD_DP = 14
         private const val TARGET_DP = 64
         private const val TARGET_MARGIN_DP = 96
         private const val EDGE_MARGIN_DP = 8

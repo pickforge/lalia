@@ -86,5 +86,7 @@ class BubblePlacementTest {
         assertEquals(140, captionStart(210, 120, 140, false))
         assertEquals("…last words", captionTail("first last words", 12))
         assertEquals("oversized", captionTail("an oversized", 4))
+        assertEquals(11, commonPrefixLength("Hello world", "Hello world again"))
+        assertEquals(6, commonPrefixLength("Hello world", "Hello there"))
     }
 }

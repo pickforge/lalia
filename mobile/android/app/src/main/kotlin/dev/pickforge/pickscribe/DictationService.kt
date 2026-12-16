@@ -27,7 +27,7 @@ import io.flutter.plugin.common.MethodChannel
  * hands the audio to the Dart pipeline, and puts the result in the field.
  */
 class DictationService : AccessibilityService(), Bubble.Actions {
-    private enum class State { IDLE, LISTENING, THINKING }
+    private enum class State { IDLE, LISTENING, THINKING, READY, NOTICE }
 
     private lateinit var prefs: BubblePrefs
     private lateinit var bubble: Bubble
@@ -40,12 +40,16 @@ class DictationService : AccessibilityService(), Bubble.Actions {
     private var screenOn = true
     private var currentEventMask = -1
     private val refreshTask = Runnable { refresh() }
+    private val holdTimeout = Runnable { finish() }
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 Intent.ACTION_SCREEN_OFF -> {
                     screenOn = false
                     main.removeCallbacks(refreshTask)
+                    if (state == State.READY || state == State.NOTICE) {
+                        finish()
+                    }
                     if (state == State.IDLE) {
                         bubble.hide()
                         setEventMask(EVENTS_SCREEN_OFF)
@@ -182,7 +186,8 @@ class DictationService : AccessibilityService(), Bubble.Actions {
     override fun onDestroy() {
         // A result that arrives after this point must not touch the clipboard or the windows.
         main.removeCallbacks(refreshTask)
-        if (state != State.IDLE) stopWork()
+        main.removeCallbacks(holdTimeout)
+        if (state == State.LISTENING || state == State.THINKING) stopWork()
         session++
         state = State.IDLE
         field = null
@@ -262,18 +267,25 @@ class DictationService : AccessibilityService(), Bubble.Actions {
 
     override fun onTap() {
         when (state) {
-            State.IDLE -> start(raw = false)
+            State.IDLE, State.READY, State.NOTICE -> start(raw = false)
             State.LISTENING -> stop()
             State.THINKING -> cancel()
         }
     }
 
     override fun onLongPress() {
-        if (state == State.IDLE) start(raw = true)
+        if (state == State.IDLE || state == State.READY || state == State.NOTICE) start(raw = true)
     }
 
     override fun onDropped() {
-        if (state == State.IDLE) bubble.showSnoozeMenu() else cancel()
+        when (state) {
+            State.IDLE -> bubble.showSnoozeMenu()
+            State.READY, State.NOTICE -> {
+                finish()
+                bubble.showSnoozeMenu()
+            }
+            State.LISTENING, State.THINKING -> cancel()
+        }
     }
 
     override fun onSnooze(choice: Bubble.Snooze) {
@@ -287,6 +299,11 @@ class DictationService : AccessibilityService(), Bubble.Actions {
     }
 
     private fun start(raw: Boolean) {
+        main.removeCallbacks(holdTimeout)
+        if (state == State.READY || state == State.NOTICE) {
+            caption.remove()
+            state = State.IDLE
+        }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             say(R.string.microphone_needed)
             return
@@ -344,8 +361,7 @@ class DictationService : AccessibilityService(), Bubble.Actions {
         }
         if (problem != null) {
             pipeline.invokeMethod("cancel", null)
-            say(problem)
-            finish()
+            enterNotice(getString(problem))
             return
         }
         state = State.THINKING
@@ -368,8 +384,7 @@ class DictationService : AccessibilityService(), Bubble.Actions {
 
                     override fun error(code: String, message: String?, details: Any?) {
                         if (mine != session) return
-                        say(message ?: code)
-                        finish()
+                        enterNotice(message ?: code)
                     }
 
                     override fun notImplemented() {
@@ -386,11 +401,10 @@ class DictationService : AccessibilityService(), Bubble.Actions {
      * says [reason] or that it was cancelled.
      */
     private fun cancel(reason: String? = null) {
-        if (state == State.IDLE) return
+        if (state == State.IDLE || state == State.READY || state == State.NOTICE) return
         stopWork()
         session++
-        say(reason ?: getString(R.string.cancelled))
-        finish()
+        enterNotice(reason ?: getString(R.string.cancelled))
     }
 
     // Parts of a recording may be transcribing while it is still going, so both states cancel.
@@ -406,18 +420,52 @@ class DictationService : AccessibilityService(), Bubble.Actions {
     private fun showPartial(forSession: Int?, text: String?) {
         if (forSession != session || (state != State.LISTENING && state != State.THINKING)) return
         bubble.removeHint()
-        caption.show(text.orEmpty(), bubble.frame, bubble.area, keyboardTop())
+        caption.show(text.orEmpty(), bubble.frame, bubble.area, keyboardTop(), raw)
     }
 
     private fun deliver(result: Map<*, *>?) {
         val text = result?.get("text") as? String
         val id = result?.get("id") as? String
         if (text.isNullOrBlank()) {
-            say(R.string.nothing_heard)
-        } else {
-            keep(id, TextInserter.insert(this, field, text))
+            enterNotice(getString(R.string.nothing_heard))
+            return
         }
-        finish()
+        val inserted = TextInserter.insert(this, field, text)
+        keep(id, inserted)
+        if (inserted) {
+            enterReady()
+        } else {
+            finish()
+        }
+    }
+
+    private fun enterReady() {
+        main.removeCallbacks(holdTimeout)
+        if (!screenOn || !bubble.isShown) {
+            finish()
+            return
+        }
+        field = null
+        finishWhenBegun = null
+        state = State.READY
+        bubble.view.ready()
+        caption.ready(raw)
+        main.postDelayed(holdTimeout, READY_HOLD_MS)
+    }
+
+    private fun enterNotice(message: String) {
+        main.removeCallbacks(holdTimeout)
+        if (!screenOn || !bubble.isShown) {
+            finish()
+            return
+        }
+        field = null
+        finishWhenBegun = null
+        state = State.NOTICE
+        bubble.removeHint()
+        bubble.view.notice()
+        caption.notice(message, bubble.frame, bubble.area, keyboardTop())
+        main.postDelayed(holdTimeout, NOTICE_HOLD_MS)
     }
 
     // History takes the text only now, so a cancelled dictation is never stored. The answer
@@ -447,6 +495,7 @@ class DictationService : AccessibilityService(), Bubble.Actions {
     }
 
     private fun finish() {
+        main.removeCallbacks(holdTimeout)
         caption.remove()
         field = null
         finishWhenBegun = null
@@ -455,17 +504,13 @@ class DictationService : AccessibilityService(), Bubble.Actions {
         refresh()
     }
 
-    private fun say(message: Int) = say(getString(message))
-
-    // A hint and the caption share the space beside the bubble.
-    private fun say(message: String) {
-        caption.remove()
-        bubble.say(message)
-    }
+    private fun say(message: Int) = enterNotice(getString(message))
 
     companion object {
         const val PIPELINE_CHANNEL = "pickscribe/pipeline"
         private const val STREAM_MS = 100L
+        private const val READY_HOLD_MS = 1_100L
+        private const val NOTICE_HOLD_MS = 2_600L
         private const val REFRESH_FAST_MS = 60L
         private const val REFRESH_DEBOUNCE_MS = 120L
         private const val EVENTS_SCREEN_OFF = 0
