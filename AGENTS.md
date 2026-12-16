@@ -1,3 +1,6 @@
+Before you change code or review a change, read `.agents/lessons/core.md` and follow its routing.
+After each review loop and merge, use `review-lessons` to capture verified lessons.
+
 The desktop Pickforge Lalia (formerly PickScribe) is a single Rust binary (`lalia`, with `pickscribe` kept as a compatibility symlink): a daemon with a GTK4 layer-shell overlay, plus subcommands such as `toggle`, `cancel`, `update`, and `transcribe`. Check with `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test`. The first build compiles whisper.cpp with Vulkan, which needs `cmake`, `clang`, `glslc`, and Vulkan headers.
 
 Only cleanup and the misheard word review may send text off the machine, and only AI-mode transcripts and the dictionary. Audio stays local and is never saved, Shift + Right Alt must never reach the network, and logs and the status stream must never contain transcripts. History is the only place text is stored. Release builds may also check GitHub for the signed update manifest and download an update the user asked for. On Android, only model downloads and that update check and download may reach the network. Expanding that boundary requires updating the privacy sections of README.md and SECURITY.md.
