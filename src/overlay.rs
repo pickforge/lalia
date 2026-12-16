@@ -678,14 +678,15 @@ mod tests {
         let mid = view.voice.width_px().round() as i32;
         assert!(mid > WIDTH && mid < MAX_WIDTH, "mid width {mid}");
         assert!(tick(&mut view, 260_000, &level));
-        assert!(tick(&mut view, 400_000, &level));
+        assert!(tick(&mut view, 380_000, &level));
+        assert!(tick(&mut view, 500_000, &level));
         assert_eq!(view.voice.width_px().round() as i32, MAX_WIDTH);
         assert!(BARS_LEFT + bars_width(VOICE_BAR_COUNT) < f64::from(TEXT_LEFT));
 
         // Snapping on clear keeps width at WIDTH across subsequent ticks.
         view.voice.set_text_width(0, true);
         view.width = WIDTH;
-        assert!(tick(&mut view, 450_000, &level));
+        assert!(tick(&mut view, 550_000, &level));
         assert_eq!(view.voice.width_px().round() as i32, WIDTH);
 
         // Short timer uses the minimum margin; wider reduced-motion status labels reserve extra clearance.

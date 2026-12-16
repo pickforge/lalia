@@ -68,8 +68,8 @@ class Caption(private val context: Context, private val params: WindowManager.La
         render(view, start)
         if (start == width) return
         animation = ValueAnimator.ofInt(start, width).apply {
-            duration = 220
-            interpolator = PathInterpolator(0.16f, 1f, 0.3f, 1f)
+            duration = 360
+            interpolator = PathInterpolator(0.28f, 0.76f, 0.24f, 1f)
             addUpdateListener { render(view, it.animatedValue as Int) }
             start()
         }
@@ -128,7 +128,7 @@ class Caption(private val context: Context, private val params: WindowManager.La
     companion object {
         private val WHITESPACE = Regex("\\s+")
         private val TEXT = Color.parseColor("#F2F2F3")
-        private val PANEL = Color.parseColor("#F20F0F11")
+        private val PANEL = Color.parseColor("#F2353538")
         private val BORDER = Color.parseColor("#1AFFFFFF")
     }
 }
