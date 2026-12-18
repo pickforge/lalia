@@ -19,6 +19,7 @@ const HISTORY_CHANGED: &str = "history-changed";
 const DICTIONARY_CHANGED: &str = "dictionary-changed";
 const SUGGESTIONS_CHANGED: &str = "suggestions-changed";
 const UPDATE: &str = "update";
+const RESTART_IF_REPLACED: &str = "restart-if-replaced";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
@@ -120,6 +121,19 @@ pub fn request_update() -> Result<Option<String>> {
     Ok(Some(line.trim().to_string()))
 }
 
+/// The installer already swapped the executable. The recorder owns the restart timing.
+pub fn restart_if_replaced() -> Result<()> {
+    let mut stream = connect()?;
+    stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+    writeln!(stream, "{RESTART_IF_REPLACED}")?;
+    let mut line = String::new();
+    BufReader::new(stream).read_line(&mut line)?;
+    if line.trim() != "accepted" {
+        bail!("the daemon did not accept the replacement");
+    }
+    Ok(())
+}
+
 /// Refuse to stop the service during recording, transcription or a pending restart.
 pub fn check_idle() -> Result<()> {
     let Ok(mut stream) = connect() else {
@@ -199,6 +213,7 @@ fn serve(listener: UnixListener, commands: Sender<Command>, hub: Arc<Hub>, updat
             HISTORY_CHANGED => hub.history_changed(),
             DICTIONARY_CHANGED => hub.dictionary_changed(),
             SUGGESTIONS_CHANGED => hub.suggestions_changed(),
+            RESTART_IF_REPLACED => updater.restart_if_replaced(stream),
             UPDATE => {
                 let updater = Arc::clone(&updater);
                 // The download takes a while; other clients keep being served.

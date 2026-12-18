@@ -63,6 +63,9 @@ enum Cmd {
     Cancel,
     /// Print the daemon's status as one JSON line.
     Status,
+    /// Ask the daemon to switch to an externally installed binary when safe.
+    #[command(hide = true)]
+    RestartIfReplaced,
     /// Print the daemon's live status as JSON lines.
     Watch,
     /// List, copy, or delete recent dictations.
@@ -202,6 +205,7 @@ fn is_interactive_first_launch_cmd(cmd: &Option<Cmd>) -> bool {
         None
         | Some(Cmd::Daemon)
         | Some(Cmd::Status)
+        | Some(Cmd::RestartIfReplaced)
         | Some(Cmd::Watch)
         | Some(Cmd::History { json: true, .. })
         | Some(Cmd::Dict { json: true, .. })
@@ -238,6 +242,7 @@ fn run(cli: Cli) -> Result<()> {
         Cmd::Toggle { raw } => control::send(Command::Toggle { raw }),
         Cmd::Cancel => control::send(Command::Cancel),
         Cmd::Status => control::watch(true),
+        Cmd::RestartIfReplaced => control::restart_if_replaced(),
         Cmd::Watch => control::watch(false),
         Cmd::History { action, json } => history_command(action, json),
         Cmd::Dict { action, json } => dict_command(action, json),

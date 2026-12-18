@@ -60,6 +60,11 @@ fn release_build() -> bool {
     option_env!("LALIA_RELEASE") == Some("1") || option_env!("PICKSCRIBE_RELEASE") == Some("1")
 }
 
+/// Only builds made for an external Nightly installer accept this handoff.
+pub fn external_restart_enabled() -> bool {
+    !release_build() && option_env!("LALIA_NIGHTLY") == Some("1")
+}
+
 /// Whether the daemon checks for updates: only in release builds, and not when
 /// `update_check = false` or `LALIA_NO_UPDATE_CHECK` / `PICKSCRIBE_NO_UPDATE_CHECK` is set to
 /// anything but `0` or nothing.
@@ -176,10 +181,24 @@ impl Updater {
         let _ = writeln!(stream, "{reply}");
         drop(stream);
         if let Ok(Outcome::Updated(_)) = result {
-            self.restart.store(true, Ordering::SeqCst);
-            // Wakes the recorder if it waits for a key tap.
-            let _ = self.commands.send(Command::Restart);
+            self.request_restart();
         }
+    }
+
+    pub fn restart_if_replaced(&self, mut stream: UnixStream) {
+        if external_restart_enabled()
+            && let Ok(binary) = std::env::current_exe()
+            && has_replacement(&strip_deleted(binary))
+            && writeln!(stream, "accepted").is_ok()
+        {
+            self.request_restart();
+        }
+    }
+
+    fn request_restart(&self) {
+        self.restart.store(true, Ordering::SeqCst);
+        // Wakes the recorder if it waits for a key tap.
+        let _ = self.commands.send(Command::Restart);
     }
 
     fn install(&self) -> Result<Outcome> {
@@ -410,6 +429,17 @@ pub(crate) fn lock_installation(binary: &Path) -> Result<File> {
         .context("another installation change is in progress")?;
     check_running_binary(binary)?;
     Ok(lock)
+}
+
+fn has_replacement(binary: &Path) -> bool {
+    let (Ok(running), Ok(file)) = (fs::metadata("/proc/self/exe"), fs::symlink_metadata(binary))
+    else {
+        return false;
+    };
+    file.is_file()
+        && file.mode() & 0o100 != 0
+        && file.uid() == running.uid()
+        && (running.dev(), running.ino()) != (file.dev(), file.ino())
 }
 
 pub(crate) fn check_running_binary(binary: &Path) -> Result<()> {
@@ -911,6 +941,21 @@ mod tests {
             ("lalia-x86_64-unknown-linux-gnu/lalia", Regular, b"b"),
         ]);
         assert!(extract(&twice, &dir).is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn external_restart_requires_a_different_regular_executable() {
+        let dir = scratch("restart");
+        let file = dir.join("lalia");
+        assert!(!has_replacement(&std::env::current_exe().unwrap()));
+        assert!(!has_replacement(&file));
+        fs::write(&file, b"not executable").unwrap();
+        assert!(!has_replacement(&file));
+        fs::copy("/bin/true", &file).unwrap();
+        assert!(has_replacement(&file));
+        symlink(&file, dir.join("alias")).unwrap();
+        assert!(!has_replacement(&dir.join("alias")));
         fs::remove_dir_all(dir).unwrap();
     }
 
