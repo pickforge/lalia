@@ -275,7 +275,7 @@ fn daemon() -> Result<()> {
     ));
     let _instance_lock = control::listen(commands.clone(), Arc::clone(&hub), Arc::clone(&updater))?;
     update::complete_legacy_migration();
-    let transcriber = Arc::new(Transcriber::load(&config)?);
+    let transcriber = Arc::new(Transcriber::new(&config)?);
     hotkey::spawn(commands);
     if update::checks_enabled(&config) {
         updater.spawn_checks();
@@ -424,7 +424,8 @@ fn transcribe_file(path: &Path, clean: bool) -> Result<()> {
     let dictionary = Dictionary::load()?;
     let pcm = read_wav(path)?;
     let started = Instant::now();
-    let transcriber = Transcriber::load(&config)?;
+    let transcriber = Transcriber::new(&config)?;
+    transcriber.warm_up()?;
     eprintln!("lalia: model loaded in {:?}", started.elapsed());
     let started = Instant::now();
     // The same parts as a live recording, so this checks what dictation does.

@@ -39,7 +39,7 @@ struct Loaded {
     state: Option<WhisperState>,
 }
 
-/// Keeps the Whisper model loaded on the GPU while active, and can unload it when idle to
+/// Loads the Whisper model lazily onto the GPU on first use, and unloads it when idle to
 /// release VRAM and system RAM.
 pub struct Transcriber {
     model_path: PathBuf,
@@ -50,7 +50,9 @@ pub struct Transcriber {
 }
 
 impl Transcriber {
-    pub fn load(config: &Config) -> Result<Self> {
+    /// Validates the model path and languages without loading the model onto the GPU.
+    /// The model loads lazily on the first `warm_up` or `transcribe` call.
+    pub fn new(config: &Config) -> Result<Self> {
         if !config.whisper_model.is_file() {
             bail!(
                 "Whisper model not found at {}",
@@ -64,18 +66,22 @@ impl Transcriber {
         }
         // Route whisper.cpp logs into the `log` facade, which stays silent here.
         whisper_rs::install_logging_hooks();
-        let context = load_context(&config.whisper_model)?;
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get().min(8));
         Ok(Self {
             model_path: config.whisper_model.clone(),
-            loaded: Mutex::new(Some(Loaded {
-                context,
-                state: None,
-            })),
+            loaded: Mutex::new(None),
             abort: Arc::new(AtomicBool::new(false)),
             languages: config.languages.clone(),
             threads,
         })
+    }
+
+    #[cfg(test)]
+    pub fn is_loaded(&self) -> bool {
+        self.loaded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some()
     }
 
     /// Loads the model back onto the GPU if it was unloaded while idle.
@@ -233,6 +239,7 @@ impl Transcriber {
 fn load_context(path: &std::path::Path) -> Result<WhisperContext> {
     let mut params = WhisperContextParameters::default();
     params.use_gpu(true);
+    params.flash_attn(true);
     WhisperContext::new_with_params(path, params)
         .with_context(|| format!("cannot load {}", path.display()))
 }
@@ -481,6 +488,37 @@ pub fn vocabulary_prompt(vocabulary: &[&str]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_validates_inputs_and_defers_model_loading() {
+        let dir = std::env::temp_dir().join(format!(
+            "lalia-transcriber-test-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let missing = dir.join("missing.bin");
+        let dummy = dir.join("dummy.bin");
+        std::fs::write(&dummy, b"not a real ggml model").unwrap();
+
+        let mut cfg = Config {
+            whisper_model: missing,
+            ..Config::default()
+        };
+        assert!(Transcriber::new(&cfg).is_err());
+
+        cfg.whisper_model = dummy.clone();
+        cfg.languages = vec!["not-a-lang".into()];
+        assert!(Transcriber::new(&cfg).is_err());
+
+        cfg.languages = vec!["pt".into(), "en".into()];
+        let transcriber = Transcriber::new(&cfg).unwrap();
+        assert!(!transcriber.is_loaded());
+        transcriber.unload();
+        assert!(!transcriber.is_loaded());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn best_language_picks_the_highest_configured_score() {

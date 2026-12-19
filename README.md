@@ -97,6 +97,8 @@ review_every = 10
 
 whisper_model = "/home/you/.local/share/pickscribe/models/ggml-large-v3-turbo.bin"
 max_recording_secs = 300
+# Unload the Whisper model from GPU/RAM after this many idle seconds. 0 keeps it loaded.
+idle_unload_secs = 30
 ```
 
 Restart the service after editing settings with `systemctl --user restart lalia`. The unit alias `systemctl --user restart pickscribe` also works.
