@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pickforge_brand/pickforge_brand.dart';
@@ -231,9 +232,13 @@ void main() {
     fakePlatform(service: false);
     final services = await start(tester, onboarded: false);
     await tester.pumpWidget(LaliaApp(services: services));
-    // Onboarding animates the Calliope bust, so pump instead of settling.
+    // Inspect the attention gesture before skipping setup.
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Set up Lalia'), findsOneWidget);
+    final portrait = tester.widget<ForgeFennec>(find.byType(ForgeFennec));
+    final label = tester.renderObject<RenderParagraph>(find.text('needs you'));
+    expect(label.text.style?.fontFamily, ForgeTheme.code.fontFamily);
+    expect(portrait.state, ForgeFennecState.attention);
 
     await tester.tap(find.text('Skip for now'));
     await tester.pumpAndSettle();

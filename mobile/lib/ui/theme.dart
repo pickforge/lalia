@@ -17,7 +17,7 @@ abstract final class Palette {
   static const danger = ForgeColors.ember;
 }
 
-const mono = 'packages/pickforge_brand/Geist Mono';
+const mono = 'IBM Plex Mono';
 const _pill = StadiumBorder();
 
 ThemeData buildTheme() {

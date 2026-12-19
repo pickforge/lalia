@@ -13,7 +13,7 @@ dependencies:
     git:
       url: https://github.com/pickforge/pickforge-platform.git
       path: packages/flutter_brand
-      ref: 1aadac311f2bca67fd53258e76b426d42ef263f4
+      ref: 60a2bb40d332e4b1d7a3ecb418cad8319cbc1213
   crypto: ^3.0.6
   ffi: ^2.1.4
   path_provider: ^2.1.5
@@ -30,5 +30,4 @@ flutter:
     - assets/samples/jfk.wav
     - assets/fonts/OFL.txt
     - assets/fonts/GFSDidot-OFL.txt
-    - assets/busts/
     - assets/branding/calliope.png
