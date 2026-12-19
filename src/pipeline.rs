@@ -85,7 +85,7 @@ impl Controller {
         let mut active: Option<Recording> = None;
         let mut finished_at: Option<Instant> = None;
         let mut last_activity = Instant::now();
-        let mut model_loaded = true;
+        let mut model_loaded = false;
         loop {
             // Recording, transcription, cleanup, and paste all happen while `active` is set
             // or inside `finish`, so this point is idle.
@@ -576,6 +576,24 @@ fn session_locked_from(omarchy: Option<bool>, logind: impl FnOnce() -> Option<bo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn idle_wait_blocks_without_timers_and_picks_shortest_deadline() {
+        assert_eq!(idle_wait(false, None), None);
+        assert_eq!(
+            idle_wait(false, Some(Duration::from_secs(30))),
+            Some(Duration::from_secs(30))
+        );
+        assert_eq!(
+            idle_wait(true, Some(Duration::from_secs(30))),
+            Some(Duration::from_secs(1))
+        );
+        assert_eq!(
+            idle_wait(true, Some(Duration::from_millis(200))),
+            Some(Duration::from_millis(200))
+        );
+        assert_eq!(idle_wait(true, None), Some(Duration::from_secs(1)));
+    }
 
     #[test]
     fn raw_at_either_tap_skips_cleanup() {

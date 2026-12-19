@@ -48,7 +48,7 @@ impl Default for Config {
             max_recording_secs: 300,
             history_limit: 500,
             review_every: 10,
-            idle_unload_secs: 300,
+            idle_unload_secs: 30,
             update_check: true,
         }
     }
@@ -164,6 +164,19 @@ mod tests {
         let config = Config::parse("").unwrap();
         assert_eq!(config.languages, ["pt", "en"]);
         assert_eq!(config.cleanup_model, "claude-haiku-5-5");
+        assert_eq!(config.idle_unload_secs, 30);
+        assert_eq!(
+            Config::parse("idle_unload_secs = 0")
+                .unwrap()
+                .idle_unload_secs,
+            0
+        );
+        assert_eq!(
+            Config::parse("idle_unload_secs = 15")
+                .unwrap()
+                .idle_unload_secs,
+            15
+        );
         assert!(config.update_check);
         assert!(!Config::parse("update_check = false").unwrap().update_check);
     }
