@@ -337,7 +337,7 @@ fn should_continue_tick(view: &View) -> bool {
         ) || !view.presence.is_settled())
 }
 
-/// Advances radial waves, right-edge G2 liquid tension, spring pill width, and right-to-left pull.
+/// Advances the voice waveform, right-edge G2 liquid tension, spring pill width, and right-to-left pull.
 fn tick(view: &mut View, now_us: i64, level: &Level) -> bool {
     view.now_us = now_us;
     if view.reduced_motion || view.mode == VisualMode::Hidden {
@@ -479,9 +479,9 @@ fn update_elapsed_timer(view: &mut View, now_us: i64, timer: &gtk::Label) {
     }
 }
 
-/// Maps microphone RMS to 0..1. The curve lifts quiet speech so radial bars react smoothly.
+/// Maps microphone RMS to 0..1. Lift quiet syllables above the noise floor.
 fn bar_height(rms: f32) -> f32 {
-    (rms * 14.0).clamp(0.0, 1.0).powf(0.6)
+    ((rms - 0.003) * 14.0).clamp(0.0, 1.0).powf(0.6)
 }
 
 fn update_view_for_event(view: &mut View, event: &UiEvent) -> u64 {
@@ -500,9 +500,9 @@ fn update_view_for_event(view: &mut View, event: &UiEvent) -> u64 {
     match event {
         UiEvent::Listening { raw } => {
             view.mode = VisualMode::Listening { raw: *raw };
+            view.voice = VoiceVisualState::default();
             view.voice
                 .set_phase(VoicePhase::Listening { raw: *raw }, reduced);
-            view.voice.step(0.4, 33.0, reduced);
             view.started_us = 0;
             view.last_second = -1;
             view.last_draw_us = 0;
@@ -1101,6 +1101,7 @@ mod tests {
     #[test]
     fn bar_height_is_bounded_and_rises_with_level() {
         assert_eq!(bar_height(0.0), 0.0);
+        assert_eq!(bar_height(0.003), 0.0);
         assert!(bar_height(0.01) < bar_height(0.05));
         assert_eq!(bar_height(5.0), 1.0);
     }
@@ -1213,13 +1214,16 @@ mod tests {
         assert_eq!(overlay_draw::accent_rgb(view.mode), EMBER);
         view.target_text = "Olá Lália".into();
         view.ribbon.target_text_width = 80.0;
+        level.store(0.06_f32.to_bits(), Ordering::Relaxed);
         assert!(tick(&mut view, 100_000, &level));
+        assert!(view.voice.bars[0] > view.voice.bars[2]);
         assert!(view.revealed_chars > 0);
         assert!(view.ribbon.visual_text_width > 0.0 && view.ribbon.visual_text_width < 80.0);
         assert!(!tick(&mut view, 110_000, &level));
 
         update_view_for_event(&mut view, &UiEvent::Listening { raw: true });
         assert_eq!(overlay_draw::accent_rgb(view.mode), MARBLE);
+        assert_eq!(view.voice.bars, VoiceVisualState::default().bars);
 
         update_view_for_event(&mut view, &UiEvent::Ready { raw: false });
         assert_eq!(overlay_draw::accent_rgb(view.mode), MINT);

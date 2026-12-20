@@ -1,5 +1,6 @@
 //! Shared with BubbleView. Exported at 192 × 192 from pickforge_brand 60a2bb40
-//! using ForgeFennec(character: caliope, compact: true, animate: false).
+//! using ForgeFennec(character: caliope, compact: true, animate: false). The listening
+//! export omits the eyes so the native meter can draw them at display scale.
 
 use crate::overlay_draw::VisualMode;
 use gtk4::{cairo, gdk, glib, prelude::*};

@@ -1,8 +1,6 @@
 //! Cairo drawing for Lalia's L3 Radial Medallion and Liquid Glass text capsule.
-//! Uses an analytical right-edge contour, 3-pass Fresnel rim, and 4-bucket radial bars
-//! so frame rendering stays light even when the machine is under heavy load.
 
-use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI, TAU};
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 use gtk4::cairo;
 use pickforge_ui_tokens::VOICE_BAR_COUNT;
@@ -11,7 +9,7 @@ pub const CANVAS_WIDTH: i32 = 592;
 pub const CANVAS_HEIGHT: i32 = 148;
 pub const PILL_Y: f64 = 12.0;
 pub const PILL_HEIGHT: f64 = 38.0;
-pub const MEDALLION_CY: f64 = 96.0;
+pub const MEDALLION_CY: f64 = 93.0;
 pub const MEDALLION_R: f64 = 26.0;
 pub const CHIN_CY: f64 = 123.0;
 pub const CHIN_HEIGHT: f64 = 19.0;
@@ -27,37 +25,6 @@ const FLEX_START_U: f64 = 0.68;
 const SHOULDER_STEPS: usize = 3;
 const CAP_STEPS: usize = 11;
 const RIGHT_CURVE_LEN: usize = SHOULDER_STEPS + (CAP_STEPS + 1) + SHOULDER_STEPS;
-
-/// Precomputed unit vectors for 24 radial bars (`angle = i * 15deg - 90deg`).
-const RADIAL_DIR: [(f64, f64); 24] = [
-    (0.0, -1.0),
-    (0.25881904510252074, -0.9659258262890683),
-    (0.5, -0.8660254037844386),
-    (FRAC_1_SQRT_2, -FRAC_1_SQRT_2),
-    (0.8660254037844386, -0.5),
-    (0.9659258262890683, -0.25881904510252074),
-    (1.0, 0.0),
-    (0.9659258262890683, 0.25881904510252074),
-    (0.8660254037844386, 0.5),
-    (FRAC_1_SQRT_2, FRAC_1_SQRT_2),
-    (0.5, 0.8660254037844386),
-    (0.25881904510252074, 0.9659258262890683),
-    (0.0, 1.0),
-    (-0.25881904510252074, 0.9659258262890683),
-    (-0.5, 0.8660254037844386),
-    (-FRAC_1_SQRT_2, FRAC_1_SQRT_2),
-    (-0.8660254037844386, 0.5),
-    (-0.9659258262890683, 0.25881904510252074),
-    (-1.0, 0.0),
-    (-0.9659258262890683, -0.25881904510252074),
-    (-0.8660254037844386, -0.5),
-    (-FRAC_1_SQRT_2, -FRAC_1_SQRT_2),
-    (-0.5, -0.8660254037844386),
-    (-0.25881904510252074, -0.9659258262890683),
-];
-
-/// Four alpha tiers for batched radial bar strokes (1-4 strokes instead of 24).
-const BAR_BUCKET_ALPHA: [f64; 4] = [0.34, 0.54, 0.74, 0.94];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VisualMode {
@@ -364,12 +331,6 @@ fn draw_fresnel_rim(
 fn draw_radial_medallion(cr: &cairo::Context, cx: f64, cy: f64, frame: &DrawFrame<'_>) {
     let (ar, ag, ab) = accent_rgb(frame.mode);
 
-    // 1. 24 radial acoustic bars around Calliope's rim (batched in 1-4 strokes)
-    if !matches!(frame.mode, VisualMode::Notice | VisualMode::Hidden) {
-        draw_radial_bars(cr, cx, cy, frame, (ar, ag, ab));
-    }
-
-    // 2. Liquid Glass circular medallion disc
     let disc = cairo::RadialGradient::new(cx - 4.0, cy - 6.0, 2.0, cx, cy, MEDALLION_R);
     disc.add_color_stop_rgba(0.0, 44.0 / 255.0, 44.0 / 255.0, 56.0 / 255.0, 0.88);
     disc.add_color_stop_rgba(0.80, 16.0 / 255.0, 16.0 / 255.0, 22.0 / 255.0, 0.94);
@@ -378,12 +339,11 @@ fn draw_radial_medallion(cr: &cairo::Context, cx: f64, cy: f64, frame: &DrawFram
     let _ = cr.set_source(&disc);
     let _ = cr.fill();
 
-    // 3. Calíope inside the disc
     if let Some(portrait) = frame.portrait {
         draw_calliope(cr, cx, cy, portrait, frame);
     }
 
-    // 4. Orbital glass rim + comet arc while thinking
+    // Keep the processing arc on the rim.
     cr.set_line_width(1.5);
     cr.set_source_rgba(ar, ag, ab, 0.82);
     cr.arc(cx, cy, MEDALLION_R - 0.75, 0.0, TAU);
@@ -399,64 +359,44 @@ fn draw_radial_medallion(cr: &cairo::Context, cx: f64, cy: f64, frame: &DrawFram
     }
 }
 
-fn draw_radial_bars(
-    cr: &cairo::Context,
-    cx: f64,
-    cy: f64,
-    frame: &DrawFrame<'_>,
-    (ar, ag, ab): Rgb,
-) {
-    let base_r = MEDALLION_R + 3.0;
-    cr.set_line_width(2.0);
+// The compact listening export leaves the visor blank. In its 192 px
+// coordinate space the eyes are the second pair of waveform strokes.
+fn draw_voice_eyes(cr: &cairo::Context, frame: &DrawFrame<'_>) {
+    const PEAKS: [f64; 4] = [32.0, 10.0, 24.0, 6.0];
+    // VoiceVisualState reserves the bottom 18% for its idle bar height.
+    let level = |lane: usize| ((f64::from(frame.bars[lane]) - 0.18) / 0.82).clamp(0.0, 1.0);
+    let activity = if frame.reduced_motion {
+        0.0
+    } else {
+        ((level(0).max(level(2)) - 0.08) / 0.32).clamp(0.0, 1.0)
+    };
+    let wave = activity * activity * (3.0 - 2.0 * activity);
     cr.set_line_cap(cairo::LineCap::Round);
-
-    if frame.reduced_motion || matches!(frame.mode, VisualMode::Ready { .. }) {
-        let len = if frame.reduced_motion { 3.2 } else { 3.8 };
-        let alpha = if frame.reduced_motion { 0.42 } else { 0.62 };
-        cr.set_source_rgba(ar, ag, ab, alpha);
-        for &(dx, dy) in &RADIAL_DIR {
-            cr.move_to(cx + dx * base_r, cy + dy * base_r);
-            cr.line_to(cx + dx * (base_r + len), cy + dy * (base_r + len));
+    for i in -3_i32..=3 {
+        let lane = i.unsigned_abs() as usize;
+        let eye = lane == 2;
+        if !eye && wave == 0.0 {
+            continue;
         }
+        let width = if eye { 13.0 - 5.0 * wave } else { 8.0 };
+        let height = 9.0 + level(lane) * PEAKS[lane];
+        let span = if eye {
+            18.0 + (height - 18.0) * wave
+        } else {
+            height
+        } - width;
+        let x = 96.0 + f64::from(i) * (11.5 + 1.5 * wave);
+        let (g, b) = if lane == 3 {
+            (148.0, 65.0)
+        } else {
+            (244.0, 220.0)
+        };
+        cr.set_source_rgba(1.0, g / 255.0, b / 255.0, if eye { 1.0 } else { wave });
+        cr.set_line_width(width);
+        cr.move_to(x, 103.0 - span / 2.0);
+        cr.line_to(x, 103.0 + span / 2.0);
         let _ = cr.stroke();
-        return;
     }
-
-    let mut buckets = [0u32; 4];
-    let mut lengths = [0.0_f64; 24];
-    for (i, len_slot) in lengths.iter_mut().enumerate() {
-        let b = f64::from(frame.bars[i % VOICE_BAR_COUNT]);
-        *len_slot = 2.4 + b * 9.5;
-        let bucket = (b * 3.99).clamp(0.0, 3.0) as usize;
-        buckets[bucket] |= 1u32 << i;
-    }
-
-    for (bucket, &mask) in buckets.iter().enumerate() {
-        if mask == 0 {
-            continue;
-        }
-        cr.set_source_rgba(ar, ag, ab, BAR_BUCKET_ALPHA[bucket]);
-        stroke_bar_bucket(cr, cx, cy, base_r, mask, &lengths);
-    }
-}
-
-fn stroke_bar_bucket(
-    cr: &cairo::Context,
-    cx: f64,
-    cy: f64,
-    base_r: f64,
-    mask: u32,
-    lengths: &[f64; 24],
-) {
-    for (i, &(dx, dy)) in RADIAL_DIR.iter().enumerate() {
-        if (mask & (1u32 << i)) == 0 {
-            continue;
-        }
-        let r1 = base_r + lengths[i];
-        cr.move_to(cx + dx * base_r, cy + dy * base_r);
-        cr.line_to(cx + dx * r1, cy + dy * r1);
-    }
-    let _ = cr.stroke();
 }
 
 fn draw_calliope(
@@ -470,23 +410,20 @@ fn draw_calliope(
     cr.arc(cx, cy, MEDALLION_R - 1.5, 0.0, TAU);
     cr.clip();
 
-    let lift = if frame.reduced_motion {
-        0.0
-    } else if matches!(frame.mode, VisualMode::Listening { .. }) {
-        let avg = frame.bars.iter().copied().sum::<f32>() / VOICE_BAR_COUNT as f32;
-        -0.8 - f64::from(avg) * 2.0
-    } else {
-        (frame.anim_secs * 2.0).sin() * 0.8
-    };
-
-    let target_w = 38.0 + 5.0 * frame.presence;
+    let target_w = 38.0 + 3.0 * frame.presence;
     let scale = target_w / f64::from(portrait.width());
     let target_h = f64::from(portrait.height()) * scale;
-    cr.translate(cx - target_w / 2.0, cy - target_h / 2.0 + lift + 1.0);
+    cr.translate(
+        cx - target_w / 2.0,
+        cy - target_h / 2.0 + MEDALLION_R * 0.055,
+    );
     cr.scale(scale, scale);
     let _ = cr.set_source_surface(portrait, 0.0, 0.0);
     cr.source().set_filter(cairo::Filter::Good);
     let _ = cr.paint();
+    if matches!(frame.mode, VisualMode::Listening { .. }) {
+        draw_voice_eyes(cr, frame);
+    }
     let _ = cr.restore();
 }
 
