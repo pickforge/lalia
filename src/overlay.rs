@@ -1205,6 +1205,20 @@ mod tests {
     }
 
     #[test]
+    fn waveform_spreads_from_the_center_and_resets_between_dictations() {
+        let level = Level::default();
+        let mut view = View::default();
+        update_view_for_event(&mut view, &UiEvent::Listening { raw: false });
+        level.store(0.06_f32.to_bits(), Ordering::Relaxed);
+        assert!(tick(&mut view, 100_000, &level));
+        assert!(view.voice.bars[0] > view.voice.bars[2]);
+
+        update_view_for_event(&mut view, &UiEvent::Thinking { raw: false });
+        update_view_for_event(&mut view, &UiEvent::Listening { raw: true });
+        assert_eq!(view.voice.bars, VoiceVisualState::default().bars);
+    }
+
+    #[test]
     fn l3_modes_stream_chars_and_respect_reduced_motion() {
         let level = Level::default();
         let mut view = View::default();
@@ -1214,16 +1228,13 @@ mod tests {
         assert_eq!(overlay_draw::accent_rgb(view.mode), EMBER);
         view.target_text = "Olá Lália".into();
         view.ribbon.target_text_width = 80.0;
-        level.store(0.06_f32.to_bits(), Ordering::Relaxed);
         assert!(tick(&mut view, 100_000, &level));
-        assert!(view.voice.bars[0] > view.voice.bars[2]);
         assert!(view.revealed_chars > 0);
         assert!(view.ribbon.visual_text_width > 0.0 && view.ribbon.visual_text_width < 80.0);
         assert!(!tick(&mut view, 110_000, &level));
 
         update_view_for_event(&mut view, &UiEvent::Listening { raw: true });
         assert_eq!(overlay_draw::accent_rgb(view.mode), MARBLE);
-        assert_eq!(view.voice.bars, VoiceVisualState::default().bars);
 
         update_view_for_event(&mut view, &UiEvent::Ready { raw: false });
         assert_eq!(overlay_draw::accent_rgb(view.mode), MINT);
