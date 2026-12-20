@@ -127,16 +127,17 @@ class SettingRow extends StatelessWidget {
 
 /// A short centered message with Calliope sleeping, for empty lists.
 class EmptyState extends StatelessWidget {
-  const EmptyState(this.message, {super.key, this.action});
+  const EmptyState(this.message, {super.key, this.action, this.padding = const EdgeInsets.all(40)});
 
   final String message;
   final Widget? action;
+  final EdgeInsetsGeometry padding;
 
   @override
   Widget build(BuildContext context) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(40),
+        padding: padding,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
