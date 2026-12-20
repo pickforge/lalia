@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -5,12 +6,14 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pickforge_brand/pickforge_brand.dart';
+import 'package:pickforge_lalia/bridge.dart';
 import 'package:pickforge_lalia/history.dart';
 import 'package:pickforge_lalia/main.dart';
 import 'package:pickforge_lalia/models.dart';
-import 'package:pickforge_lalia/settings.dart';
-import 'package:pickforge_lalia/ui/models_screen.dart';
 import 'package:pickforge_lalia/services.dart';
+import 'package:pickforge_lalia/settings.dart';
+import 'package:pickforge_lalia/ui/blocked_apps_screen.dart';
+import 'package:pickforge_lalia/ui/models_screen.dart';
 import 'package:pickforge_lalia/ui/theme.dart';
 
 void fakePlatform({required bool service}) {
@@ -27,7 +30,11 @@ void fakePlatform({required bool service}) {
   });
 }
 
-Future<Services> start(WidgetTester tester, {bool onboarded = true}) async {
+Future<Services> start(
+  WidgetTester tester, {
+  bool onboarded = true,
+  SystemBridge bridge = const SystemBridge(),
+}) async {
   // A phone-sized screen, so the setup steps fit without scrolling.
   tester.view.physicalSize = const Size(412, 915);
   tester.view.devicePixelRatio = 1;
@@ -39,9 +46,65 @@ Future<Services> start(WidgetTester tester, {bool onboarded = true}) async {
     await File('${dir.path}/history.jsonl').writeAsString(
       '{"id":"1","at":${DateTime.now().millisecondsSinceEpoch ~/ 1000},"text":"Olá mundo","audio_ms":1200}\n',
     );
-    return Services.start(dir: dir);
+    return Services.start(dir: dir, bridge: bridge);
   });
   return services!;
+}
+
+class _FakeBridge extends SystemBridge {
+  _FakeBridge({
+    this.apps = const [],
+    List<String> blocked = const [],
+    this.microphone = true,
+    this.service = true,
+    this.failAppsOnce = false,
+  }) : blocked = List<String>.from(blocked);
+
+  final List<AppInfo> apps;
+  final List<String> blocked;
+  final bool microphone;
+  final bool service;
+  bool failAppsOnce;
+  Completer<List<AppInfo>>? pendingApps;
+
+  @override
+  Future<SetupStatus> status() async =>
+      SetupStatus(microphone: microphone, service: service, version: '0.4.0');
+
+  @override
+  Future<List<AppInfo>> launchableApps() async {
+    if (failAppsOnce) {
+      failAppsOnce = false;
+      throw PlatformException(code: 'unavailable');
+    }
+    if (pendingApps case final completer?) {
+      pendingApps = null;
+      return completer.future;
+    }
+    return apps;
+  }
+
+  @override
+  Future<List<AppInfo>> describeApps(List<String> packages, {int iconPx = 96}) async => [
+    for (final pkg in packages)
+      apps.firstWhere((app) => app.package == pkg, orElse: () => AppInfo(pkg)),
+  ];
+
+  @override
+  Future<BubbleLook> bubble([String method = 'get', Map<String, Object?>? args]) async {
+    final package = args?['package'] as String?;
+    if (method == 'block' && package != null && !blocked.contains(package)) {
+      blocked.add(package);
+    } else if (method == 'unblock' && package != null) {
+      blocked.remove(package);
+    }
+    return BubbleLook(
+      size: 56,
+      opacity: 0.9,
+      blocked: List<String>.unmodifiable(blocked),
+      snoozedUntil: null,
+    );
+  }
 }
 
 class _Downloads extends ModelManager {
@@ -368,4 +431,153 @@ void main() {
     expect(selectedStyle.color, Palette.onMarble);
     expect(unselectedStyle.color, Palette.text);
   });
+
+  testWidgets('onboarding stays readable at 360 dp and 200% text scale with reduced motion', (
+    tester,
+  ) async {
+    final bridge = _FakeBridge(microphone: false, service: false);
+    final services = await start(tester, onboarded: false, bridge: bridge);
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(
+          size: Size(360, 640),
+          textScaler: TextScaler.linear(2.0),
+          disableAnimations: true,
+        ),
+        child: LaliaApp(services: services),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Set up Lalia'), findsOneWidget);
+    expect(find.text('Allow the microphone'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    final allowSize = tester.getSize(find.widgetWithText(ForgeButton, 'Allow'));
+    expect(allowSize.height, greaterThanOrEqualTo(48));
+
+    final skip = find.widgetWithText(ForgeButton, 'Skip for now');
+    await tester.scrollUntilVisible(skip, 200, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    expect(skip.hitTestable(), findsOneWidget);
+    await tester.tap(skip);
+    await tester.pumpAndSettle();
+    expect(services.onboarded.value, isTrue);
+    expect(find.text('History'), findsWidgets);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 500));
+  });
+
+  testWidgets(
+    'Hidden in apps handles search, keyboard, long names at 360 dp 200%, Escape, and unblock',
+    (tester) async {
+      const longName = 'Leitor de Artigos Científicos e Documentos Corporativos Longos';
+      final bridge = _FakeBridge(
+        apps: const [
+          AppInfo('demo.notes', label: 'Caderno de Notas'),
+          AppInfo('demo.reader', label: longName),
+        ],
+        failAppsOnce: true,
+      );
+      final services = await start(tester, onboarded: true, bridge: bridge);
+      await services.system.refresh();
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      await tester.pumpWidget(
+        ServicesScope(
+          services: services,
+          child: MaterialApp(theme: buildTheme(), home: const BlockedAppsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // No overlapping floating action button; empty state includes inline Add apps button.
+      expect(find.byType(FloatingActionButton), findsNothing);
+      expect(find.text('The bubble appears in every app.'), findsOneWidget);
+      final addApps = find.widgetWithText(ForgeButton, 'Add apps');
+      expect(addApps, findsOneWidget);
+      expect(tester.getSize(addApps).height, greaterThanOrEqualTo(48));
+
+      // Open picker -> first load fails -> Retry shows loading spinner until resolved.
+      final retryCompleter = Completer<List<AppInfo>>();
+      bridge.pendingApps = retryCompleter;
+      await tester.tap(addApps);
+      await tester.pumpAndSettle();
+      expect(find.text('Could not load apps.'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ForgeButton, 'Retry'));
+      await tester.pump();
+      expect(find.text('Could not load apps.'), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      retryCompleter.complete(bridge.apps);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CheckboxListTile), findsNothing);
+      expect(find.byType(ForgeSwitchRow), findsNWidgets(2));
+      expect(find.text(longName), findsOneWidget);
+
+      // Search with simulated keyboard open (viewInsets.bottom = 260) keeps list readable.
+      tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(TextField));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'inexistente');
+      await tester.pumpAndSettle();
+      expect(find.text('No matches.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Escape clears search text while keeping focus in the search field.
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('No matches.'), findsNothing);
+      expect(find.text('Caderno de Notas'), findsOneWidget);
+
+      // Search for long name and toggle it on.
+      await tester.enterText(find.byType(TextField), 'Artigos');
+      await tester.pumpAndSettle();
+      expect(find.text(longName), findsOneWidget);
+      expect(find.byType(ForgeSwitchRow), findsOneWidget);
+      await tester.tap(find.byType(ForgeSwitchRow));
+      await tester.pumpAndSettle();
+      expect(services.system.bubble.blocked, ['demo.reader']);
+
+      // Close keyboard and return via Escape (clear -> unfocus -> pop).
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      // If focus was already unfocused after tap, first/second Escape pops back.
+      if (find.text('Add apps').evaluate().isNotEmpty &&
+          find.text('Hidden in apps').evaluate().isEmpty) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+      }
+
+      // Back on Hidden in apps: long name wraps cleanly above Show button at 360 dp 200%.
+      expect(find.text('Hidden in apps'), findsOneWidget);
+      expect(find.text(longName), findsOneWidget);
+      final showBtn = find.widgetWithText(ForgeButton, 'Show');
+      expect(showBtn, findsOneWidget);
+      expect(tester.getSize(showBtn).height, greaterThanOrEqualTo(48));
+      expect(
+        tester.getTopLeft(showBtn).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(find.text(longName)).dy),
+      );
+      expect(tester.takeException(), isNull);
+
+      // Unblock restores empty state.
+      await tester.tap(showBtn);
+      await tester.pumpAndSettle();
+      expect(services.system.bubble.blocked, isEmpty);
+      expect(find.text('The bubble appears in every app.'), findsOneWidget);
+    },
+  );
 }

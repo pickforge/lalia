@@ -15,9 +15,9 @@ import 'updates.dart';
 /// Everything the screens and the bubble pipeline share. The engine starts with the app
 /// process, often with no screen open, so this loads before any widget.
 class Services {
-  Services._(Directory dir, Directory cache)
+  Services._(Directory dir, Directory cache, SystemBridge bridge)
     : _appFile = File('${dir.path}/app.json'),
-      system = SystemState(const SystemBridge()),
+      system = SystemState(bridge),
       settings = SettingsStore(dir),
       dictionary = DictionaryStore(dir),
       history = HistoryStore(dir),
@@ -46,10 +46,14 @@ class Services {
   final onboarded = ValueNotifier(false);
 
   /// Loads everything from the app's private storage, or from [dir] in tests.
-  static Future<Services> start({Directory? dir}) async {
+  static Future<Services> start({
+    Directory? dir,
+    SystemBridge bridge = const SystemBridge(),
+  }) async {
     final services = Services._(
       dir ?? await getApplicationSupportDirectory(),
       dir ?? await getTemporaryDirectory(),
+      bridge,
     );
     await Future.wait([
       services.settings.load(),

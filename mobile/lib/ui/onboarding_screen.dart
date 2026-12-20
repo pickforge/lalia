@@ -20,7 +20,6 @@ class OnboardingScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final services = ServicesScope.of(context);
     return Scaffold(
-      appBar: first ? null : AppBar(),
       body: SafeArea(
         child: ListenableBuilder(
           listenable: Listenable.merge([services.system, services.models, services.settings]),
@@ -31,10 +30,16 @@ class OnboardingScreen extends StatelessWidget {
             final ready = status.microphone && status.service && hasModel;
             final bustState = ready ? CalliopeState.idle : CalliopeState.needsYou;
             return ListView(
-              padding: const EdgeInsets.fromLTRB(18, 20, 18, 24),
+              padding: EdgeInsets.fromLTRB(
+                ForgeSpacing.inset,
+                first ? ForgeSpacing.xl : ForgeSpacing.sm,
+                ForgeSpacing.inset,
+                ForgeSpacing.xl,
+              ),
               children: [
+                if (!first) ...[_backButton(context), const SizedBox(height: ForgeSpacing.sm)],
                 _header(context, bustState),
-                const SizedBox(height: 24),
+                const SizedBox(height: ForgeSpacing.xl),
                 _Step(
                   number: 1,
                   title: 'Allow the microphone',
@@ -57,14 +62,14 @@ class OnboardingScreen extends StatelessWidget {
                   done: hasModel,
                   footer: ModelDownload(model: recommendedModel),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: ForgeSpacing.md),
                 ForgeButton(
                   scale: ForgeControlScale.original,
                   label: 'Done',
                   onPressed: ready ? () => _finish(context, services) : null,
                 ),
                 if (first && !ready) ...[
-                  const SizedBox(height: 8),
+                  const SizedBox(height: ForgeSpacing.sm),
                   ForgeButton(
                     scale: ForgeControlScale.original,
                     style: ForgeButtonStyle.secondary,
@@ -80,29 +85,58 @@ class OnboardingScreen extends StatelessWidget {
     );
   }
 
-  Widget _header(BuildContext context, CalliopeState bustState) => Row(
-    crossAxisAlignment: CrossAxisAlignment.end,
-    children: [
-      CalliopeBust(state: bustState, width: 100, height: 120),
-      const SizedBox(width: 16),
-      Expanded(
-        child: Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Set up Lalia', style: Theme.of(context).textTheme.headlineMedium),
-              const SizedBox(height: 6),
-              Text(
-                bustState.label,
-                style: TextStyle(fontFamily: mono, fontSize: 11, color: bustState.labelColor),
-              ),
-            ],
+  Widget _backButton(BuildContext context) => Align(
+    alignment: Alignment.centerLeft,
+    child: Tooltip(
+      message: 'Back',
+      excludeFromSemantics: true,
+      child: ForgeButton(
+        style: ForgeButtonStyle.circle,
+        label: 'Back',
+        icon: const Icon(Icons.arrow_back_rounded),
+        onPressed: () => Navigator.of(context).maybePop(),
+      ),
+    ),
+  );
+
+  Widget _header(BuildContext context, CalliopeState bustState) {
+    final stack = MediaQuery.textScalerOf(context).scale(1) >= 1.75;
+    final title = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Set up Lalia', style: Theme.of(context).textTheme.headlineMedium),
+        const SizedBox(height: ForgeSpacing.xs),
+        Text(
+          bustState.label,
+          style: ForgeTheme.code.copyWith(fontSize: 11, color: bustState.labelColor),
+        ),
+      ],
+    );
+    final bust = CalliopeBust(state: bustState, width: 100, height: 120);
+    if (stack) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          bust,
+          const SizedBox(height: ForgeSpacing.md),
+          title,
+        ],
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        bust,
+        const SizedBox(width: ForgeSpacing.lg),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: ForgeSpacing.sm),
+            child: title,
           ),
         ),
-      ),
-    ],
-  );
+      ],
+    );
+  }
 
   void _finish(BuildContext context, Services services) {
     if (first) {
@@ -134,58 +168,86 @@ class _Step extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final duration = forgeDuration(context, ForgeMotion.state);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: ForgeSpacing.md),
       child: SurfaceCard(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-          child: Column(
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  AnimatedContainer(
-                    duration: forgeDuration(context, ForgeMotion.state),
-                    width: 32,
-                    height: 32,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: done ? Palette.ember : Palette.raised,
-                    ),
-                    child: done
-                        ? const Icon(Icons.check_rounded, size: 20, color: Palette.canvas)
-                        : Text('$number', style: const TextStyle(fontFamily: mono, fontSize: 14)),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: _StepTitle(title: title, detail: detail, done: done),
-                  ),
-                ],
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                ForgeSpacing.lg,
+                ForgeSpacing.lg,
+                ForgeSpacing.lg,
+                footer != null && !done ? ForgeSpacing.xs : ForgeSpacing.lg,
               ),
-              if (footer != null && !done)
-                Padding(
-                  padding: const EdgeInsets.only(top: ForgeSpacing.sm),
-                  child: footer,
-                ),
-              if (!done && action != null)
-                Padding(
-                  padding: const EdgeInsets.only(left: 46, top: 14),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: ForgeButton(
-                      scale: ForgeControlScale.original,
-                      label: action!,
-                      onPressed: onPressed,
-                    ),
-                  ),
-                ),
-            ],
-          ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [_headerRow(duration), _actionSection(duration)],
+              ),
+            ),
+            AnimatedSize(
+              duration: duration,
+              curve: ForgeMotion.easeForge,
+              alignment: Alignment.topCenter,
+              child: footer != null && !done
+                  ? Padding(
+                      padding: const EdgeInsets.only(bottom: ForgeSpacing.sm),
+                      child: footer,
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          ],
         ),
       ),
     );
   }
+
+  Widget _headerRow(Duration duration) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      _badge(duration),
+      const SizedBox(width: ForgeSpacing.md),
+      Expanded(
+        child: _StepTitle(title: title, detail: detail, done: done),
+      ),
+    ],
+  );
+
+  Widget _badge(Duration duration) => AnimatedContainer(
+    duration: duration,
+    curve: ForgeMotion.easeForge,
+    constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+    padding: const EdgeInsets.symmetric(horizontal: ForgeSpacing.sm, vertical: ForgeSpacing.xs),
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(ForgeRadii.pill),
+      color: done ? Palette.ember : Palette.raised,
+    ),
+    child: done
+        ? const Icon(Icons.check_rounded, size: 20, color: Palette.canvas)
+        : Text('$number', style: ForgeTheme.code.copyWith(fontSize: 14, color: Palette.text)),
+  );
+
+  Widget _actionSection(Duration duration) => AnimatedSize(
+    duration: duration,
+    curve: ForgeMotion.easeForge,
+    alignment: Alignment.topCenter,
+    child: !done && action != null
+        ? Padding(
+            padding: const EdgeInsets.only(top: ForgeSpacing.md),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: ForgeButton(
+                scale: ForgeControlScale.original,
+                label: action!,
+                onPressed: onPressed,
+              ),
+            ),
+          )
+        : const SizedBox.shrink(),
+  );
 }
 
 class _StepTitle extends StatelessWidget {
@@ -197,20 +259,24 @@ class _StepTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           title,
-          style: TextStyle(
+          style: text.titleMedium?.copyWith(
             fontSize: 16,
             fontWeight: FontWeight.w600,
             color: done ? Palette.muted : Palette.text,
           ),
         ),
         if (detail != null) ...[
-          const SizedBox(height: 3),
-          Text(detail!, style: const TextStyle(fontSize: 13, color: Palette.muted, height: 1.35)),
+          const SizedBox(height: ForgeSpacing.xs),
+          Text(
+            detail!,
+            style: text.bodyMedium?.copyWith(fontSize: 13, color: Palette.muted, height: 1.35),
+          ),
         ],
       ],
     );
