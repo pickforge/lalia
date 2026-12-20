@@ -361,7 +361,7 @@ void _delete(BuildContext context, HistoryItem item) {
 }
 
 void _showDetails(BuildContext context, HistoryItem item) {
-  FocusScope.of(context).unfocus();
+  FocusScope.of(context).focusedChild?.unfocus();
   final details = _Details(item: item);
   Navigator.of(context).push(
     MediaQuery.disableAnimationsOf(context)
@@ -386,43 +386,51 @@ class _DetailsState extends State<_Details> with _CopyFeedback {
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
-    return Scaffold(
-      appBar: AppBar(
-        actions: [
-          IconButton(
-            tooltip: 'Delete',
-            icon: const Icon(Icons.delete_outline_rounded),
-            onPressed: () {
-              Navigator.pop(context);
-              _delete(context, item);
-            },
-          ),
-          copyButton(item.text),
-          const SizedBox(width: ForgeSpacing.sm),
-        ],
-      ),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(ForgeSpacing.inset),
-          children: [
-            Text(
-              dayLabel(item.at, DateTime.now()),
-              style: Theme.of(context).textTheme.headlineMedium,
-            ),
-            const SizedBox(height: ForgeSpacing.sm),
-            _Meta(item: item),
-            const SizedBox(height: ForgeSpacing.xl),
-            SelectableText(item.text, style: const TextStyle(fontSize: 17, height: 1.5)),
-            if (item.transcript != item.text) ...[
-              const SizedBox(height: ForgeSpacing.xl),
-              Text('WHISPER HEARD', style: Theme.of(context).textTheme.labelSmall),
-              const SizedBox(height: ForgeSpacing.sm),
-              SelectableText(
-                item.transcript,
-                style: const TextStyle(color: Palette.muted, height: 1.45),
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () => Navigator.maybePop(context),
+      },
+      child: FocusScope(
+        autofocus: true,
+        child: Scaffold(
+          appBar: AppBar(
+            actions: [
+              IconButton(
+                tooltip: 'Delete',
+                icon: const Icon(Icons.delete_outline_rounded),
+                onPressed: () {
+                  Navigator.pop(context);
+                  _delete(context, item);
+                },
               ),
+              copyButton(item.text),
+              const SizedBox(width: ForgeSpacing.sm),
             ],
-          ],
+          ),
+          body: SafeArea(
+            child: ListView(
+              padding: const EdgeInsets.all(ForgeSpacing.inset),
+              children: [
+                Text(
+                  dayLabel(item.at, DateTime.now()),
+                  style: Theme.of(context).textTheme.headlineMedium,
+                ),
+                const SizedBox(height: ForgeSpacing.sm),
+                _Meta(item: item),
+                const SizedBox(height: ForgeSpacing.xl),
+                SelectableText(item.text, style: const TextStyle(fontSize: 17, height: 1.5)),
+                if (item.transcript != item.text) ...[
+                  const SizedBox(height: ForgeSpacing.xl),
+                  Text('WHISPER HEARD', style: Theme.of(context).textTheme.labelSmall),
+                  const SizedBox(height: ForgeSpacing.sm),
+                  SelectableText(
+                    item.transcript,
+                    style: const TextStyle(color: Palette.muted, height: 1.45),
+                  ),
+                ],
+              ],
+            ),
+          ),
         ),
       ),
     );

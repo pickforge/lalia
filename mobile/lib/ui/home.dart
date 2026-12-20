@@ -15,10 +15,12 @@ class HomeShell extends StatefulWidget {
 class _HomeShellState extends State<HomeShell> {
   int _tab = 0;
   final _search = FocusNode();
+  final _scope = FocusScopeNode();
 
   @override
   void dispose() {
     _search.dispose();
+    _scope.dispose();
     super.dispose();
   }
 
@@ -31,9 +33,9 @@ class _HomeShellState extends State<HomeShell> {
           const SingleActivator(LogicalKeyboardKey.keyF, control: true): _search.requestFocus,
         },
       },
-      child: Focus(
+      child: FocusScope(
+        node: _scope,
         autofocus: true,
-        skipTraversal: true,
         child: Scaffold(
           body: SafeArea(
             bottom: false,
@@ -49,7 +51,7 @@ class _HomeShellState extends State<HomeShell> {
           bottomNavigationBar: NavigationBar(
             selectedIndex: _tab,
             onDestinationSelected: (tab) {
-              if (_tab != tab) FocusScope.of(context).unfocus();
+              if (_tab != tab) _scope.focusedChild?.unfocus();
               setState(() => _tab = tab);
             },
             destinations: const [

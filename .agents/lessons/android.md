@@ -36,3 +36,5 @@ paths:
   [PR #20 · 2026-07-08](https://github.com/pickforge/lalia/pull/20#discussion_r3544031711) _Session review · PR #118 · 2026-12-09_ _Enforced:_ review
 - Measure the complete displayed string, including leading ellipsis and trailing caret, when fitting bounded multi-line overlay captions so `maxLines` never clips recent words.
   _Session review · 2026-12-16_ _Enforced:_ review
+- Keep keyboard focus inside the scope below `CallbackShortcuts`. Unfocus the active child, then test the shortcut again after Escape, route return and tab switches.
+  _Session review · issue #161_ _Enforced:_ review
