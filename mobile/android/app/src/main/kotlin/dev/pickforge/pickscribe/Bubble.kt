@@ -476,7 +476,7 @@ class Bubble(
     }
 
     companion object {
-        // Extra canvas around the medallion for the 24 radial bars and the chin chip.
+        // Extra canvas around the medallion for the glow and the timer.
         private const val HALO_PAD_DP = 14
         private const val TARGET_DP = 64
         private const val TARGET_MARGIN_DP = 96

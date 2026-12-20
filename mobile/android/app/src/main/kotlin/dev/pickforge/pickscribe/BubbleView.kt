@@ -10,7 +10,6 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
-import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.SweepGradient
@@ -19,17 +18,12 @@ import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.View
-import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.log10
 import kotlin.math.max
-import kotlin.math.pow
-import kotlin.math.sin
 
 /**
- * L3 Radial Medallion for Calliope: 1-bit Bayer 4x4 marble bust inside a Liquid Glass disc,
- * ringed by 24 radial acoustic bars while listening, an orbital comet while thinking,
- * a Mint seal on ready, and one minimal chin chip below.
+ * Calíope's eyes become a waveform while listening. The rim and timer
+ * indicate the dictation mode independently of speech activity.
  */
 class BubbleView(context: Context) : View(context) {
     enum class Mode { IDLE, LISTENING, THINKING, READY, NOTICE }
@@ -38,7 +32,9 @@ class BubbleView(context: Context) : View(context) {
         private set
     private var raw = false
     private var levelSource: () -> Float = { 0f }
-    private var loud = 0f
+    // The center follows the meter. Each pair follows the previous pair.
+    private val levels = FloatArray(4)
+    private val loud get() = levels[0]
     private var phase = 0f
     private var elapsedMs = 0L
     private var frozenElapsedMs = 0L
@@ -79,25 +75,16 @@ class BubbleView(context: Context) : View(context) {
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
-    private val bustPaint = Paint().apply {
-        isFilterBitmap = false
-        isAntiAlias = false
-        isDither = false
-    }
+    private val portraitPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     private val discClip = Path()
     private val sheenClip = Path()
     private val checkPath = Path()
-    private val barPaths = Array(4) { Path() }
     private val arcBox = RectF()
     private val chipBox = RectF()
     private val spinBox = RectF()
-    private val bustDst = Rect()
-
-    private val bustMarble: Bitmap? by lazy { decodeCrisp(R.drawable.calliope_bust_marble) }
-    private val bustEmber: Bitmap? by lazy { decodeCrisp(R.drawable.calliope_bust_ember) }
-    private val bustThinking: Bitmap? by lazy { decodeCrisp(R.drawable.calliope_bust_thinking) }
-    private val bustMint: Bitmap? by lazy { decodeCrisp(R.drawable.calliope_bust_mint) }
+    private val portraitDst = RectF()
+    private val portraits = mutableMapOf<Mode, Bitmap>()
 
     init {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
@@ -139,14 +126,15 @@ class BubbleView(context: Context) : View(context) {
     }
 
     private fun stepListeningFrame(now: Long): Boolean {
-        val prevLoud = loud
-        val target = loudness(levelSource())
-        val rate = if (target > loud) 0.52f else 0.16f
-        val frames = (now - last).coerceIn(1, PERIOD_MS) / BASE_FRAME_MS
-        loud += (target - loud) * (1f - (1f - rate).pow(frames))
-        if (loud < 0.001f) loud = 0f
+        val active = levels.any { it > 0f }
+        val blend = ((now - last) / 80f).coerceIn(0.08f, 0.65f)
+        for (i in levels.lastIndex downTo 0) {
+            val target = if (i == 0) loudness(levelSource()) else levels[i - 1]
+            levels[i] += (target - levels[i]) * blend
+            if (levels[i] < 0.001f) levels[i] = 0f
+        }
         val sec = elapsedMs / 1000L
-        val changed = loud > 0f || prevLoud > 0f || sec != lastShownSec
+        val changed = loud > 0f || active || sec != lastShownSec
         lastShownSec = sec
         return changed
     }
@@ -155,14 +143,14 @@ class BubbleView(context: Context) : View(context) {
         elapsedMs = 0L
         frozenElapsedMs = 0L
         lastShownSec = -1L
-        loud = 0f
+        levels.fill(0f)
         setMode(Mode.IDLE)
     }
 
     fun listening(raw: Boolean, level: () -> Float) {
         this.raw = raw
         levelSource = level
-        loud = 0f
+        levels.fill(0f)
         elapsedMs = 0L
         frozenElapsedMs = 0L
         lastShownSec = -1L
@@ -178,13 +166,13 @@ class BubbleView(context: Context) : View(context) {
 
     fun ready() {
         frozenElapsedMs = elapsedMs
-        loud = 0f
+        levels.fill(0f)
         shade()
         setMode(Mode.READY)
     }
 
     fun notice() {
-        loud = 0f
+        levels.fill(0f)
         shade()
         setMode(Mode.NOTICE)
     }
@@ -250,14 +238,11 @@ class BubbleView(context: Context) : View(context) {
             Path.Direction.CW,
         )
 
-        val bustW = (discR * 1.68f).toInt()
-        val bustH = (bustW * 176f / 168f).toInt()
-        val left = (cx - bustW / 2f).toInt()
-        val top = (cy - bustH * 0.46f).toInt()
-        bustDst.set(left, top, left + bustW, top + bustH)
+        val half = discR * 0.79f
+        val centerY = cy + discR * 0.055f
+        portraitDst.set(cx - half, centerY - half, cx + half, centerY + half)
 
         rim.strokeWidth = max(1f, density * 1.1f)
-        barPaint.strokeWidth = max(1.4f, size * 0.024f)
         arcPaint.strokeWidth = max(1.8f, density * 2.0f)
         chipRim.strokeWidth = max(1f, density * 0.9f)
         chipText.textSize = (size * 0.145f).coerceIn(8.5f * density, 11.5f * density)
@@ -285,7 +270,7 @@ class BubbleView(context: Context) : View(context) {
         val accent = activeAccent()
         val reduced = reducedMotion()
 
-        // 1. Ambient aura
+        // Ambient aura
         if (mode != Mode.IDLE) {
             val aura = when (mode) {
                 Mode.LISTENING -> if (reduced) 0.45f else 0.32f + 0.68f * loud
@@ -298,35 +283,18 @@ class BubbleView(context: Context) : View(context) {
             canvas.drawCircle(cx, cy, size * 0.48f, glow)
         }
 
-        // 2. 24 radial acoustic bars or orbital thinking comet
-        when (mode) {
-            Mode.LISTENING -> drawRadialBars(canvas, accent, reduced)
-            Mode.THINKING -> drawOrbitalComet(canvas, reduced)
-            Mode.READY -> drawStaticRing(canvas, MINT)
-            Mode.NOTICE -> drawStaticRing(canvas, AMBER)
-            Mode.IDLE -> Unit
-        }
-
-        // 3. Drop shadow + Liquid Glass circular medallion disc
         canvas.drawCircle(cx, cy + discR * 0.16f, discR * 1.28f, shadow)
         canvas.drawCircle(cx, cy, discR, body)
 
-        // 4. Crisp 1-bit Bayer 4x4 Calliope bust clipped inside medallion
-        val bust = currentBust()
-        if (bust != null) {
-            canvas.save()
-            canvas.clipPath(discClip)
-            canvas.drawBitmap(bust, null, bustDst, bustPaint)
-            canvas.restore()
-        }
-
-        // 5. Curved top white specular sheen
+        // Keep the glass reflection behind the face.
         canvas.save()
         canvas.clipPath(discClip)
         canvas.drawPath(sheenClip, sheen)
+        canvas.drawBitmap(portrait(), null, portraitDst, portraitPaint)
+        if (mode == Mode.LISTENING) drawVoiceEyes(canvas, reduced)
         canvas.restore()
 
-        // 6. Fresnel rim
+        // One rim carries the mode color and the processing arc.
         rim.color = when (mode) {
             Mode.IDLE -> alpha(Color.WHITE, 0.24f)
             Mode.LISTENING -> alpha(accent, 0.84f)
@@ -336,53 +304,36 @@ class BubbleView(context: Context) : View(context) {
         }
         canvas.drawCircle(cx, cy, discR - rim.strokeWidth / 2f, rim)
 
-        // 7. Single minimal chin chip below Calliope (hidden in IDLE)
+        if (mode == Mode.THINKING) drawOrbitalComet(canvas, reduced)
         if (mode != Mode.IDLE) {
             drawChinChip(canvas, accent, reduced)
         }
     }
 
-    private fun drawRadialBars(canvas: Canvas, accent: Int, reduced: Boolean) {
-        val innerR = discR + max(2f, size * 0.032f)
-        val minLen = max(2f, size * 0.032f)
-        val maxExtra = max(4f, size * 0.105f)
-        if (reduced) {
-            val path = barPaths[0]
-            path.reset()
-            val len = minLen + maxExtra * 0.28f
-            for (i in 0 until BAR_COUNT) {
-                val r1 = innerR + len * RADIAL_CHIN_MASK[i]
-                path.moveTo(cx + RADIAL_COS[i] * innerR, cy + RADIAL_SIN[i] * innerR)
-                path.lineTo(cx + RADIAL_COS[i] * r1, cy + RADIAL_SIN[i] * r1)
-            }
-            barPaint.color = alpha(accent, 0.45f)
-            canvas.drawPath(path, barPaint)
-            return
-        }
-
-        for (p in barPaths) p.reset()
-        var nonEmptyMask = 0
-        val t = phase * (2.0 * PI)
-        for (i in 0 until BAR_COUNT) {
-            val h1 = 0.55f + 0.45f * sin(t * 2.0 + i * 0.85).toFloat()
-            val h2 = 0.65f + 0.35f * sin(t * 3.0 - i * 1.45).toFloat()
-            val energy = ((0.14f + 0.86f * loud) * (0.55f * h1 + 0.45f * h2)).coerceIn(0.06f, 1f)
-            val len = (minLen + maxExtra * energy) * RADIAL_CHIN_MASK[i]
-            val bucket = (energy * 3.99f).toInt().coerceIn(0, 3)
-            val path = barPaths[bucket]
-            path.moveTo(cx + RADIAL_COS[i] * innerR, cy + RADIAL_SIN[i] * innerR)
-            path.lineTo(cx + RADIAL_COS[i] * (innerR + len), cy + RADIAL_SIN[i] * (innerR + len))
-            nonEmptyMask = nonEmptyMask or (1 shl bucket)
-        }
-        for (bucket in 0 until 4) {
-            if ((nonEmptyMask and (1 shl bucket)) == 0) continue
-            barPaint.color = alpha(accent, BAR_BUCKET_ALPHA[bucket])
-            canvas.drawPath(barPaths[bucket], barPaint)
+    // Coordinates in the 192 px compact export. At rest only the two eyes
+    // remain. The five new strokes open between them and out to the cheeks.
+    private fun drawVoiceEyes(canvas: Canvas, reduced: Boolean) {
+        val activity = if (reduced) 0f else ((max(loud, levels[2]) - 0.08f) / 0.32f).coerceIn(0f, 1f)
+        val wave = activity * activity * (3f - 2f * activity)
+        val scale = portraitDst.width() / 192f
+        val y = portraitDst.top + 103f * scale
+        for (i in -3..3) {
+            val lane = kotlin.math.abs(i)
+            val eye = lane == 2
+            val width = if (eye) 13f - 5f * wave else 8f
+            val height = 9f + levels[lane] * PEAKS[lane]
+            val span = (if (eye) 18f + (height - 18f) * wave else height) - width
+            val x = cx + i * (11.5f + 1.5f * wave) * scale
+            barPaint.color = if (lane == 3) COAT else LAMP
+            if (!eye) barPaint.alpha = (255f * wave).toInt()
+            barPaint.strokeWidth = width * scale
+            val dy = span * scale / 2f
+            canvas.drawLine(x, y - dy, x, y + dy, barPaint)
         }
     }
 
     private fun drawOrbitalComet(canvas: Canvas, reduced: Boolean) {
-        val r = discR + max(3f, size * 0.048f)
+        val r = discR - arcPaint.strokeWidth / 2f
         arcBox.set(cx - r, cy - r, cx + r, cy + r)
         canvas.save()
         if (!reduced) {
@@ -392,12 +343,6 @@ class BubbleView(context: Context) : View(context) {
         }
         canvas.drawArc(arcBox, 0f, ARC_TURN * 360f, false, arcPaint)
         canvas.restore()
-    }
-
-    private fun drawStaticRing(canvas: Canvas, color: Int) {
-        val r = discR + max(2.5f, size * 0.04f)
-        barPaint.color = alpha(color, 0.55f)
-        canvas.drawCircle(cx, cy, r, barPaint)
     }
 
     private fun drawChinChip(canvas: Canvas, accent: Int, reduced: Boolean) {
@@ -462,11 +407,15 @@ class BubbleView(context: Context) : View(context) {
         }
     }
 
-    private fun currentBust(): Bitmap? = when (mode) {
-        Mode.IDLE -> bustMarble
-        Mode.LISTENING -> if (raw) bustMarble else bustEmber
-        Mode.THINKING, Mode.NOTICE -> bustThinking
-        Mode.READY -> bustMint
+    private fun portrait(): Bitmap = portraits.getOrPut(mode) {
+        val resource = when (mode) {
+            Mode.IDLE -> R.drawable.caliope_idle
+            Mode.LISTENING -> R.drawable.caliope_listening
+            Mode.THINKING -> R.drawable.caliope_thinking
+            Mode.NOTICE -> R.drawable.caliope_attention
+            Mode.READY -> R.drawable.caliope_success
+        }
+        BitmapFactory.decodeResource(resources, resource)
     }
 
     private fun activeAccent(): Int = when (mode) {
@@ -485,11 +434,6 @@ class BubbleView(context: Context) : View(context) {
         ) == 0f
     }
 
-    private fun decodeCrisp(resId: Int): Bitmap? {
-        val opts = BitmapFactory.Options().apply { inScaled = false }
-        return BitmapFactory.decodeResource(context.resources, resId, opts)
-    }
-
     private fun formatTime(ms: Long): String {
         val secs = (ms / 1000L).coerceAtLeast(0L)
         val m = secs / 60L
@@ -504,23 +448,13 @@ class BubbleView(context: Context) : View(context) {
         (color and 0xFFFFFF) or ((alpha * 255f).toInt().coerceIn(0, 255) shl 24)
 
     companion object {
-        private const val BAR_COUNT = 24
-        private val RADIAL_COS = FloatArray(BAR_COUNT) { i ->
-            cos(-PI / 2.0 + (i.toDouble() / BAR_COUNT) * (2.0 * PI)).toFloat()
-        }
-        private val RADIAL_SIN = FloatArray(BAR_COUNT) { i ->
-            sin(-PI / 2.0 + (i.toDouble() / BAR_COUNT) * (2.0 * PI)).toFloat()
-        }
-        private val RADIAL_CHIN_MASK = FloatArray(BAR_COUNT) { i ->
-            val bottom = RADIAL_SIN[i].coerceAtLeast(0f)
-            1f - 0.55f * bottom * bottom
-        }
-        private val BAR_BUCKET_ALPHA = floatArrayOf(0.36f, 0.56f, 0.76f, 0.94f)
+        private val PEAKS = floatArrayOf(32f, 10f, 24f, 6f)
+        private val COAT = Color.parseColor("#FF9441")
+        private val LAMP = Color.parseColor("#FFF4DC")
         private const val ARC_TURN = 0.68f
         private const val PERIOD_MS = 1_200L
         private const val FRAME_MS = 30L
         private const val REDUCED_TIMER_MS = 500L
-        private const val BASE_FRAME_MS = 1000f / 120f
 
         private val EMBER = Color.parseColor("#FF7A1A")
         private val MARBLE = Color.parseColor("#E9E6DF")
