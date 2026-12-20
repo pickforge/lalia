@@ -276,11 +276,11 @@ packages:
     dependency: "direct main"
     description:
       path: "packages/flutter_brand"
-      ref: "60a2bb40d332e4b1d7a3ecb418cad8319cbc1213"
-      resolved-ref: "60a2bb40d332e4b1d7a3ecb418cad8319cbc1213"
+      ref: bffe36c5e1ab4c5011ca95f5cd4df39925bc76c7
+      resolved-ref: bffe36c5e1ab4c5011ca95f5cd4df39925bc76c7
       url: "https://github.com/pickforge/pickforge-platform.git"
     source: git
-    version: "0.3.11"
+    version: "0.3.13"
   platform:
     dependency: transitive
     description:

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:pickforge_brand/pickforge_brand.dart';
 
 import '../bridge.dart';
 import '../services.dart';
@@ -14,11 +15,11 @@ class BlockedAppsScreen extends StatelessWidget {
     final system = ServicesScope.of(context).system;
     return Scaffold(
       appBar: AppBar(title: const Text('Hidden in apps')),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: ForgeButton(
+        scale: ForgeControlScale.original,
         onPressed: () =>
             Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const _AppPicker())),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Add apps'),
+        label: 'Add apps',
       ),
       body: ListenableBuilder(
         listenable: system,
@@ -60,7 +61,12 @@ class _BlockedRow extends StatelessWidget {
       minTileHeight: 60,
       leading: AppIcon(package, size: 32),
       title: Text(system.app(package)?.name ?? package),
-      trailing: TextButton(onPressed: () => system.unblock(package), child: const Text('Show')),
+      trailing: ForgeButton(
+        scale: ForgeControlScale.original,
+        style: ForgeButtonStyle.secondary,
+        onPressed: () => system.unblock(package),
+        label: 'Show',
+      ),
     );
   }
 }
@@ -91,12 +97,10 @@ class _AppPickerState extends State<_AppPicker> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-            child: TextField(
+            child: ForgeField(
+              scale: ForgeControlScale.original,
               controller: _query,
-              decoration: const InputDecoration(
-                hintText: 'Search apps',
-                prefixIcon: Icon(Icons.search_rounded),
-              ),
+              label: 'Search apps',
               onChanged: (_) => setState(() {}),
             ),
           ),

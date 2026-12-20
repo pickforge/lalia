@@ -37,4 +37,5 @@ paths:
 - Measure the complete displayed string, including leading ellipsis and trailing caret, when fitting bounded multi-line overlay captions so `maxLines` never clips recent words.
   _Session review · 2026-12-16_ _Enforced:_ review
 - Keep keyboard focus inside the scope below `CallbackShortcuts`. Unfocus the active child, then test the shortcut again after Escape, route return and tab switches.
-  _Session review · issue #161_ _Enforced:_ review
+  A tap may leave the action unfocused. Test Escape after a tap as well as keyboard activation.
+  _Session review · issues #161 and #166_ _Enforced:_ review

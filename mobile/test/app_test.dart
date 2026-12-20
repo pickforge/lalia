@@ -47,11 +47,13 @@ Future<Services> start(WidgetTester tester, {bool onboarded = true}) async {
 class _Downloads extends ModelManager {
   _Downloads(super.support);
   bool installed = false;
+  bool smallReady = false;
   double? progress;
   String? error;
 
   @override
-  bool isDownloaded(SpeechModel model) => installed && model == largeTurbo;
+  bool isDownloaded(SpeechModel model) =>
+      model.name == 'Small' ? smallReady : installed && model == largeTurbo;
 
   @override
   double? progressOf(SpeechModel model) => model.name == 'Small' ? progress : null;
@@ -72,6 +74,12 @@ class _Downloads extends ModelManager {
   void cancel(SpeechModel model) {
     expect(model.name, 'Small');
     progress = null;
+    notifyListeners();
+  }
+
+  void finish({required bool verified}) {
+    progress = verified ? null : 1;
+    smallReady = verified;
     notifyListeners();
   }
 
@@ -155,7 +163,7 @@ void main() {
     services.models.installed = true;
     await tester.tap(download);
     await tester.pump();
-    expect(find.text('50%'), findsOneWidget);
+    expect(find.text('50% · 95 / 190 MB'), findsOneWidget);
     stable();
     await tester.tap(find.byTooltip('Cancel'));
     await tester.pump();
@@ -169,7 +177,7 @@ void main() {
     stable();
     await tester.tap(find.byTooltip('Retry'));
     await tester.pump();
-    expect(find.text('50%'), findsOneWidget);
+    expect(find.text('50% · 95 / 190 MB'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 100));
     stable();
     await tester.pumpAndSettle();
@@ -178,6 +186,28 @@ void main() {
     await tester.pump();
     expect(download, findsOneWidget);
     stable();
+
+    await tester.tap(download);
+    await tester.pump();
+    services.models.finish(verified: false);
+    await tester.pump();
+    final ring = find.descendant(of: row, matching: find.byType(ForgeProgressRing));
+    expect(tester.widget<ForgeProgressRing>(ring).value, lessThan(1));
+    services.models.finish(verified: true);
+    await tester.pumpAndSettle();
+    stable();
+    expect(find.bySemanticsLabel('Small downloaded'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.bySemanticsLabel('Small downloaded'),
+        matching: find.byWidgetPredicate(
+          (widget) => widget is ForgeProgressRing && widget.value == 1,
+        ),
+      ),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 500));
   });
 
   testWidgets('only the newest dictation has inline Copy, even when searching', (tester) async {
@@ -299,6 +329,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Hidden in apps'), findsOneWidget);
     expect(find.text('Portuguese, English'), findsOneWidget);
+
+    tester.view.physicalSize = const Size(360, 780);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+    final languages = find.text('Languages');
+    final value = find.text('Portuguese, English');
+    await tester.ensureVisible(value);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(value).dy, greaterThanOrEqualTo(tester.getBottomLeft(languages).dy));
+    expect(tester.getTopLeft(value).dx, tester.getTopLeft(languages).dx);
+    await tester.tap(value);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(FilterChip, 'Portuguese'), findsOneWidget);
+    final lastLanguage = find.widgetWithText(FilterChip, languageNames.values.last);
+    await tester.ensureVisible(lastLanguage);
+    await tester.pumpAndSettle();
+    expect(lastLanguage.hitTestable(), findsOneWidget);
   });
 
   testWidgets('selected FilterChip renders dark text on marble', (tester) async {

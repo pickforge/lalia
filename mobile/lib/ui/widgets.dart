@@ -82,7 +82,7 @@ class SurfaceCard extends StatelessWidget {
   }
 }
 
-/// A settings row with an optional value on the right and a chevron when it opens a page.
+/// The value or action moves below the title when the two no longer fit.
 class SettingRow extends StatelessWidget {
   const SettingRow({
     super.key,
@@ -101,36 +101,26 @@ class SettingRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final detail =
+        trailing ??
+        (value == null
+            ? null
+            : Text(value!, style: const TextStyle(color: Palette.muted, fontSize: 14)));
     return ListTile(
       minTileHeight: 56,
       leading: icon == null ? null : Icon(icon, size: 22),
-      title: Text(title),
+      title: detail == null
+          ? Text(title)
+          : OverflowBar(
+              alignment: MainAxisAlignment.spaceBetween,
+              overflowAlignment: OverflowBarAlignment.start,
+              spacing: ForgeSpacing.sm,
+              children: [Text(title), detail],
+            ),
+      trailing: onTap == null
+          ? null
+          : const Icon(Icons.chevron_right_rounded, color: Palette.muted),
       onTap: onTap,
-      trailing:
-          trailing ??
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (value != null)
-                ConstrainedBox(
-                  // Large text leaves the title more room, so it never breaks inside a word.
-                  constraints: BoxConstraints(
-                    maxWidth:
-                        MediaQuery.sizeOf(context).width *
-                        (MediaQuery.textScalerOf(context).scale(1) > 1.5 ? 0.26 : 0.42),
-                  ),
-                  child: Text(
-                    value!,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Palette.muted, fontSize: 14),
-                  ),
-                ),
-              if (onTap != null) ...[
-                const SizedBox(width: 4),
-                const Icon(Icons.chevron_right_rounded, color: Palette.muted),
-              ],
-            ],
-          ),
     );
   }
 }

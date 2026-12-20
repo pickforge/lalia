@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:pickforge_brand/pickforge_brand.dart';
 import 'package:flutter/services.dart';
 
 import '../live.dart';
@@ -208,27 +209,31 @@ class _SpeedTestScreenState extends State<SpeedTestScreen> {
           Row(
             children: [
               Expanded(
-                child: FilledButton.icon(
-                  icon: Icon(_listening ? Icons.stop_rounded : Icons.mic_rounded),
-                  label: Text(_listening ? 'Stop' : 'Record'),
+                child: ForgeButton(
+                  scale: ForgeControlScale.original,
+                  label: _listening ? 'Stop' : 'Record',
                   onPressed: _busy ? null : _toggleRecording,
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: OutlinedButton(
+                child: ForgeButton(
+                  scale: ForgeControlScale.original,
+                  style: ForgeButtonStyle.secondary,
                   onPressed: !ready || _busy || _listening || _recording == null
                       ? null
                       : () => _run(_recording!, 'Recording'),
-                  child: const Text('Test recording'),
+                  label: 'Test recording',
                 ),
               ),
             ],
           ),
           const SizedBox(height: 10),
-          OutlinedButton(
+          ForgeButton(
+            scale: ForgeControlScale.original,
+            style: ForgeButtonStyle.secondary,
             onPressed: !ready || _busy || _listening ? null : _runSample,
-            child: const Text('Test English sample'),
+            label: 'Test English sample',
           ),
           if (_busy)
             const Padding(padding: EdgeInsets.only(top: 16), child: LinearProgressIndicator()),
@@ -255,23 +260,18 @@ class _Choice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final choices = values.contains(value) ? values : ([...values, value]..sort());
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: ForgeSpacing.sm,
         children: [
           Text(label, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-          const Spacer(),
-          SegmentedButton<int>(
-            showSelectedIcon: false,
-            style: SegmentedButton.styleFrom(
-              selectedBackgroundColor: Palette.emberWash,
-              selectedForegroundColor: Palette.ember,
-              side: const BorderSide(color: Palette.border),
-              visualDensity: VisualDensity.compact,
-            ),
-            segments: [for (final v in values) ButtonSegment(value: v, label: Text('$v'))],
-            selected: {value},
-            onSelectionChanged: onChanged == null ? null : (selected) => onChanged!(selected.first),
+          ForgeElasticSelector(
+            labels: [for (final v in choices) '$v'],
+            selectedIndex: choices.indexOf(value),
+            onChanged: onChanged == null ? null : (index) => onChanged!(choices[index]),
           ),
         ],
       ),

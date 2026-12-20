@@ -5,6 +5,7 @@ import 'package:pickforge_brand/pickforge_brand.dart';
 import '../models.dart';
 import '../services.dart';
 import 'calliope_bust.dart';
+import 'format.dart';
 import 'widgets.dart';
 
 class ModelsScreen extends StatelessWidget {
@@ -52,12 +53,17 @@ Future<bool> _confirmModel(BuildContext context, SpeechModel model, {bool delete
           runSpacing: ForgeSpacing.sm,
           children: [
             ForgeButton(
+              scale: ForgeControlScale.original,
               label: 'Cancel',
               autofocus: true,
               style: ForgeButtonStyle.secondary,
               onPressed: () => Navigator.pop(panel, false),
             ),
-            ForgeButton(label: action, onPressed: () => Navigator.pop(panel, true)),
+            ForgeButton(
+              scale: ForgeControlScale.original,
+              label: action,
+              onPressed: () => Navigator.pop(panel, true),
+            ),
           ],
         ),
       ],
@@ -88,21 +94,7 @@ class _ModelCard extends StatelessWidget {
                 if (!downloaded)
                   ModelDownload(model: model)
                 else
-                  ForgeModelRow(
-                    title: model.name,
-                    state: selected ? ForgeModelState.selected : ForgeModelState.available,
-                    actionLabel: selected ? 'Selected' : 'Use',
-                    onAction: selected
-                        ? null
-                        : () => services.settings.update(
-                            services.settings.settings.copyWith(model: model.id),
-                          ),
-                    leading: IconButton(
-                      tooltip: 'Delete',
-                      icon: const Icon(Icons.delete_outline_rounded),
-                      onPressed: () => _confirmDelete(context, services),
-                    ),
-                  ),
+                  _installedRow(context, services, selected),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(
                     ForgeSpacing.md,
@@ -129,6 +121,46 @@ class _ModelCard extends StatelessWidget {
       },
     );
   }
+
+  Widget _installedRow(BuildContext context, Services services, bool selected) => Container(
+    color: selected ? ForgeTheme.of(context).selection : null,
+    constraints: const BoxConstraints(minHeight: ForgeSpacing.listRowMinHeight),
+    padding: const EdgeInsets.symmetric(horizontal: ForgeSpacing.md, vertical: ForgeSpacing.sm),
+    child: Row(
+      children: [
+        Semantics(
+          container: true,
+          liveRegion: true,
+          selected: selected,
+          label: '${model.name} downloaded',
+          child: const ExcludeSemantics(child: ForgeProgressRing(value: 1)),
+        ),
+        const SizedBox(width: ForgeSpacing.sm),
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(model.name, style: Theme.of(context).textTheme.titleMedium),
+              if (selected) const Text('Selected', style: ForgeTheme.stateLabel),
+            ],
+          ),
+        ),
+        if (!selected)
+          ForgeButton(
+            scale: ForgeControlScale.original,
+            label: 'Use',
+            onPressed: () =>
+                services.settings.update(services.settings.settings.copyWith(model: model.id)),
+          ),
+        IconButton(
+          tooltip: 'Delete',
+          icon: const Icon(Icons.delete_outline_rounded),
+          onPressed: () => _confirmDelete(context, services),
+        ),
+      ],
+    ),
+  );
 
   Future<void> _confirmDelete(BuildContext context, Services services) async {
     if (!await _confirmModel(context, model, delete: true)) return;
@@ -183,36 +215,45 @@ class _ModelDownloadState extends State<ModelDownload> {
       (_, String _) => ('Retry', Icons.refresh_rounded),
       _ => ('Download', Icons.download_rounded),
     };
+    final status = Stack(
+      children: [
+        // Reserve enough space for the largest transfer label at this text scale.
+        Opacity(
+          opacity: 0,
+          child: Text(downloadStatus(1, model.bytes), style: ForgeTheme.stateLabel),
+        ),
+        Semantics(
+          liveRegion: error != null,
+          child: Text(
+            error ?? (progress == null ? label : downloadStatus(progress, model.bytes)),
+            style: ForgeTheme.stateLabel.copyWith(
+              color: error == null ? ForgeColors.muted : ForgeColors.ember,
+            ),
+          ),
+        ),
+      ],
+    );
     return CallbackShortcuts(
       bindings: {if (progress != null) const SingleActivator(LogicalKeyboardKey.escape): cancel},
-      child: Padding(
+      child: Container(
+        constraints: const BoxConstraints(minHeight: ForgeSpacing.listRowMinHeight),
         padding: const EdgeInsets.symmetric(horizontal: ForgeSpacing.md, vertical: ForgeSpacing.sm),
         child: Row(
           children: [
+            ExcludeSemantics(
+              child: ForgeProgressRing(
+                value: pendingProgress(progress ?? 0),
+                child: const ForgeLasca(size: 28, active: false),
+              ),
+            ),
+            const SizedBox(width: ForgeSpacing.sm),
             Expanded(
               child: Column(
+                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(model.name, style: Theme.of(context).textTheme.titleMedium),
-                  Semantics(
-                    liveRegion: error != null,
-                    child: Text(
-                      error ?? (progress == null ? label : '${(progress * 100).floor()}%'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: ForgeTheme.stateLabel.copyWith(
-                        color: error == null ? ForgeColors.muted : ForgeColors.ember,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: ForgeSpacing.xs),
-                  Visibility(
-                    visible: progress != null,
-                    maintainSize: true,
-                    maintainState: true,
-                    maintainAnimation: true,
-                    child: ForgeProgress(value: progress?.clamp(0, 1) ?? 0),
-                  ),
+                  status,
                 ],
               ),
             ),
