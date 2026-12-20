@@ -329,6 +329,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Hidden in apps'), findsOneWidget);
     expect(find.text('Portuguese, English'), findsOneWidget);
+
+    tester.view.physicalSize = const Size(360, 780);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+    final languages = find.text('Languages');
+    final value = find.text('Portuguese, English');
+    await tester.ensureVisible(value);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(value).dy, greaterThanOrEqualTo(tester.getBottomLeft(languages).dy));
+    expect(tester.getTopLeft(value).dx, tester.getTopLeft(languages).dx);
+    await tester.tap(value);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(FilterChip, 'Portuguese'), findsOneWidget);
+    final lastLanguage = find.widgetWithText(FilterChip, languageNames.values.last);
+    await tester.ensureVisible(lastLanguage);
+    await tester.pumpAndSettle();
+    expect(lastLanguage.hitTestable(), findsOneWidget);
   });
 
   testWidgets('selected FilterChip renders dark text on marble', (tester) async {

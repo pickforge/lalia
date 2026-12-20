@@ -344,7 +344,7 @@ class _LanguagesSheet extends StatelessWidget {
       builder: (context, _) {
         final chosen = store.settings.languages;
         return SafeArea(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
             child: Column(
               mainAxisSize: MainAxisSize.min,
