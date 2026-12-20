@@ -79,8 +79,7 @@ pub struct DrawFrame<'a> {
     pub mode: VisualMode,
     pub reduced_motion: bool,
     pub anim_secs: f64,
-    pub entrance: f64,
-    pub shake_x: f64,
+    pub presence: f64,
     pub pill_width: f64,
     pub has_pill: bool,
     pub surface_energy: f64,
@@ -117,21 +116,12 @@ pub fn render(cr: &cairo::Context, width: f64, frame: &DrawFrame<'_>) {
         return;
     }
     let cx = width / 2.0;
-    let rise = if frame.reduced_motion {
-        0.0
-    } else {
-        (1.0 - frame.entrance) * 10.0
-    };
-    let _ = cr.save();
-    cr.translate(frame.shake_x, rise);
-
     if frame.has_pill {
         let bx = cx - frame.pill_width / 2.0;
         draw_liquid_glass_pill(cr, bx, PILL_Y, frame.pill_width, PILL_HEIGHT, frame);
     }
     draw_radial_medallion(cr, cx, MEDALLION_CY, frame);
     draw_chin_chip(cr, cx, CHIN_CY, frame);
-    let _ = cr.restore();
 }
 
 #[derive(Clone, Copy)]
@@ -508,13 +498,13 @@ fn draw_calliope_bust(
         (frame.anim_secs * 2.0).sin() * 0.8
     };
 
-    let target_w = 40.0;
+    let target_w = 36.0 + 6.0 * frame.presence;
     let scale = target_w / f64::from(calliope_art::WIDTH);
     let target_h = f64::from(calliope_art::HEIGHT) * scale;
     cr.translate(cx - target_w / 2.0, cy - target_h / 2.0 + lift + 1.0);
     cr.scale(scale, scale);
     let _ = cr.set_source_surface(bust, 0.0, 0.0);
-    cr.source().set_filter(cairo::Filter::Nearest);
+    cr.source().set_filter(cairo::Filter::Good);
     let _ = cr.paint();
     let _ = cr.restore();
 }

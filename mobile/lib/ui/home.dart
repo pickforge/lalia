@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'dictionary_screen.dart';
 import 'history_screen.dart';
@@ -13,29 +14,57 @@ class HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<HomeShell> {
   int _tab = 0;
+  final _search = FocusNode();
+  final _scope = FocusScopeNode();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    _scope.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        bottom: false,
-        child: IndexedStack(
-          index: _tab,
-          children: const [HistoryScreen(), DictionaryScreen(), SettingsScreen()],
-        ),
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (tab) => setState(() => _tab = tab),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.notes_rounded), label: 'History'),
-          NavigationDestination(
-            icon: Icon(Icons.menu_book_outlined),
-            selectedIcon: Icon(Icons.menu_book_rounded),
-            label: 'Dictionary',
+    return CallbackShortcuts(
+      bindings: {
+        if (_tab == 0) ...{
+          const SingleActivator(LogicalKeyboardKey.keyK, control: true): _search.requestFocus,
+          const SingleActivator(LogicalKeyboardKey.keyF, control: true): _search.requestFocus,
+        },
+      },
+      child: FocusScope(
+        node: _scope,
+        autofocus: true,
+        child: Scaffold(
+          body: SafeArea(
+            bottom: false,
+            child: IndexedStack(
+              index: _tab,
+              children: [
+                HistoryScreen(search: _search),
+                const DictionaryScreen(),
+                const SettingsScreen(),
+              ],
+            ),
           ),
-          NavigationDestination(icon: Icon(Icons.tune_rounded), label: 'Settings'),
-        ],
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: _tab,
+            onDestinationSelected: (tab) {
+              if (_tab != tab) _scope.focusedChild?.unfocus();
+              setState(() => _tab = tab);
+            },
+            destinations: const [
+              NavigationDestination(icon: Icon(Icons.notes_rounded), label: 'History'),
+              NavigationDestination(
+                icon: Icon(Icons.menu_book_outlined),
+                selectedIcon: Icon(Icons.menu_book_rounded),
+                label: 'Dictionary',
+              ),
+              NavigationDestination(icon: Icon(Icons.tune_rounded), label: 'Settings'),
+            ],
+          ),
+        ),
       ),
     );
   }

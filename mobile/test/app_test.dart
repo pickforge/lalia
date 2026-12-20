@@ -220,12 +220,50 @@ void main() {
     expect(find.byType(SnackBar), findsNothing);
     await tester.pump(const Duration(milliseconds: 1400));
     expect(copy, findsOneWidget);
-    await tester.tap(find.byTooltip('Search'));
+    Future<void> focusSearch() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(tester.widget<TextField>(find.byType(TextField).first).focusNode!.hasFocus, isTrue);
+      await tester.pumpAndSettle();
+    }
+
+    await focusSearch();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
+    await focusSearch();
     await tester.enterText(find.byType(TextField).first, 'previous');
     await tester.pump();
     expect(find.text('Previous day'), findsOneWidget);
     expect(copy, findsNothing);
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    await tester.tap(copy);
+    await tester.pump();
+    expect(copied, 'Previous day');
+    expect(find.byTooltip('Copied'), findsOneWidget);
+    expect(find.byType(SelectableText), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('previous'), findsOneWidget);
+    await focusSearch();
+    await tester.tap(find.text('Previous day'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Delete'));
+    await tester.pumpAndSettle();
+    expect(find.text('No matches.'), findsOneWidget);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Previous day'), findsOneWidget);
+    await tester.tap(find.text('Dictionary'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('History').last);
+    await tester.pumpAndSettle();
+    await focusSearch();
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pumpAndSettle();
+    expect(find.text('Olá mundo'), findsOneWidget);
   });
 
   testWidgets('first launch shows setup, and skipping it opens History', (tester) async {
