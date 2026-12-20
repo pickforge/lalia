@@ -374,24 +374,20 @@ fn draw_voice_eyes(cr: &cairo::Context, frame: &DrawFrame<'_>) {
     cr.set_line_cap(cairo::LineCap::Round);
     for i in -3_i32..=3 {
         let lane = i.unsigned_abs() as usize;
-        let eye = lane == 2;
-        if !eye && wave == 0.0 {
-            continue;
-        }
-        let width = if eye { 13.0 - 5.0 * wave } else { 8.0 };
-        let height = 9.0 + level(lane) * PEAKS[lane];
-        let span = if eye {
-            18.0 + (height - 18.0) * wave
-        } else {
-            height
-        } - width;
+        let peak = 9.0 + level(lane) * PEAKS[lane];
+        let (width, height, alpha) = match lane {
+            2 => (13.0 - 5.0 * wave, 18.0 + (peak - 18.0) * wave, 1.0),
+            _ if wave == 0.0 => continue,
+            _ => (8.0, peak, wave),
+        };
+        let span = height - width;
         let x = 96.0 + f64::from(i) * (11.5 + 1.5 * wave);
         let (g, b) = if lane == 3 {
             (148.0, 65.0)
         } else {
             (244.0, 220.0)
         };
-        cr.set_source_rgba(1.0, g / 255.0, b / 255.0, if eye { 1.0 } else { wave });
+        cr.set_source_rgba(1.0, g / 255.0, b / 255.0, alpha);
         cr.set_line_width(width);
         cr.move_to(x, 103.0 - span / 2.0);
         cr.line_to(x, 103.0 + span / 2.0);

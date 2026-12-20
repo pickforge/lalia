@@ -113,9 +113,7 @@ class Caption(private val context: Context, private val params: WindowManager.La
             view.fit(liveWidth.coerceAtMost(limit), placement.onLeft)
         }
         val (x, y) = placement.position(width, height)
-        if (pill != null && params.x == x && params.y == y &&
-            params.width == width && params.height == height
-        ) return
+        if (pill != null && matchesFrame(x, y, width, height)) return
         params.width = width
         params.height = height
         params.x = x
@@ -127,6 +125,9 @@ class Caption(private val context: Context, private val params: WindowManager.La
             windows.updateViewLayout(view, params)
         }
     }
+
+    private fun matchesFrame(x: Int, y: Int, width: Int, height: Int) =
+        params.x == x && params.y == y && params.width == width && params.height == height
 
     private fun reducedMotion() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         !ValueAnimator.areAnimatorsEnabled()
@@ -295,6 +296,7 @@ private class LiquidGlassCaptionView(
     private var raw = false
     private var ready = false
     private var notice = false
+    private val isLive get() = !notice && !ready
     private var reduced = false
     private var ribbonText = ""
     private var freshAtMs = 0L
@@ -309,7 +311,7 @@ private class LiquidGlassCaptionView(
 
     private val animator = object : Runnable {
         override fun run() {
-            if (ready || notice) return
+            if (!isLive) return
             val now = SystemClock.uptimeMillis()
             val dt = ((now - lastFrameMs).coerceIn(1L, 120L)) / 1000f
             lastFrameMs = now
@@ -338,7 +340,7 @@ private class LiquidGlassCaptionView(
     fun liveWidthPx() = ceil(targetTextWidth).toInt() + horizontalChromePx() + (4f * density).toInt()
 
     fun updateText(text: String, start: Int, at: Long, raw: Boolean, reduced: Boolean) {
-        if (!notice && !ready && ribbonText == text && this.raw == raw && this.reduced == reduced) return
+        if (isLive && ribbonText == text && this.raw == raw && this.reduced == reduced) return
         ribbonText = text
         freshX = textPaint.measureText(text, 0, start.coerceIn(0, text.length))
         freshAtMs = at
@@ -356,7 +358,8 @@ private class LiquidGlassCaptionView(
     fun fit(width: Int, onLeft: Boolean) {
         anchorRight = onLeft
         targetWidth = width.toFloat()
-        if (reduced || ready || energy == 0f || visualWidth == 0f || visualWidth > targetWidth) {
+        // Ready and reduced-motion updates both clear the animation energy.
+        if (energy == 0f || visualWidth == 0f || visualWidth > targetWidth) {
             visualWidth = targetWidth
         } else {
             // Even large replacements become legible on the first frame.

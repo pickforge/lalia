@@ -320,7 +320,6 @@ class BubbleView(context: Context) : View(context) {
         for (i in -3..3) {
             val lane = kotlin.math.abs(i)
             val eye = lane == 2
-            if (!eye && wave == 0f) continue
             val width = if (eye) 13f - 5f * wave else 8f
             val height = 9f + levels[lane] * PEAKS[lane]
             val span = (if (eye) 18f + (height - 18f) * wave else height) - width
