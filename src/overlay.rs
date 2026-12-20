@@ -10,7 +10,7 @@ use std::time::Duration;
 use gtk4::prelude::*;
 use gtk4::{self as gtk, cairo, gdk, gio, glib, graphene, gsk, pango};
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
-use pickforge_ui_tokens::{Colors, VoicePhase, VoiceVisualState};
+use pickforge_ui_tokens::{Colors, DurationsMs, Transition, VoicePhase, VoiceVisualState};
 
 use crate::audio::Level;
 use crate::calliope_art::{self, Pose};
@@ -126,7 +126,6 @@ struct View {
     reduced_motion: bool,
     now_us: i64,
     started_us: i64,
-    mode_started_us: i64,
     last_second: i64,
     last_draw_us: i64,
     state_seq: u64,
@@ -138,7 +137,7 @@ struct View {
     target_pill_width: f64,
     vel_width: f64,
     surface_energy: f64,
-    entrance: f64,
+    presence: Transition,
     chin_width: f64,
     ribbon: RibbonCache,
     bust: BustCache,
@@ -152,7 +151,6 @@ impl Default for View {
             reduced_motion: false,
             now_us: 0,
             started_us: 0,
-            mode_started_us: 0,
             last_second: -1,
             last_draw_us: 0,
             state_seq: 0,
@@ -164,7 +162,7 @@ impl Default for View {
             target_pill_width: MIN_PILL_WIDTH,
             vel_width: 0.0,
             surface_energy: 0.0,
-            entrance: 1.0,
+            presence: Transition::new(0.0, DurationsMs::STATE),
             chin_width: 46.0,
             ribbon: RibbonCache::default(),
             bust: BustCache::default(),
@@ -275,13 +273,12 @@ fn make_drawing_area(view: &Rc<RefCell<View>>) -> gtk::DrawingArea {
     area.set_draw_func(move |_, cr, width, _| {
         let mut v = draw_view.borrow_mut();
         let mode = v.mode;
-        let shake_x = notice_shake_x(&v);
         let anim_secs = v.now_us as f64 / 1_000_000.0;
         let bars = v.voice.bars;
         let processing_arc = v.voice.processing_arc_rad;
         let has_pill = !v.target_text.is_empty();
         let reduced_motion = v.reduced_motion;
-        let entrance = v.entrance;
+        let presence = f64::from(v.presence.value());
         let pill_width = v.pill_width;
         let surface_energy = v.surface_energy;
         let chin_width = v.chin_width;
@@ -290,8 +287,7 @@ fn make_drawing_area(view: &Rc<RefCell<View>>) -> gtk::DrawingArea {
             mode,
             reduced_motion,
             anim_secs,
-            entrance,
-            shake_x,
+            presence,
             pill_width,
             has_pill,
             surface_energy,
@@ -364,27 +360,12 @@ fn install_css() {
     }
 }
 
-fn notice_shake_x(view: &View) -> f64 {
-    if view.reduced_motion || view.mode != VisualMode::Notice || view.mode_started_us == 0 {
-        return 0.0;
-    }
-    let elapsed = (view.now_us - view.mode_started_us).max(0) as f64 / 1_000_000.0;
-    if elapsed >= 0.38 {
-        return 0.0;
-    }
-    (elapsed * 26.0).sin() * 5.0 * (-elapsed * 7.0).exp()
-}
-
-fn should_continue_tick(view: &View, now_us: i64) -> bool {
-    match view.mode {
-        VisualMode::Listening { .. } | VisualMode::Thinking { .. } => true,
-        VisualMode::Notice => {
-            view.mode_started_us == 0
-                || (now_us - view.mode_started_us).max(0) < 420_000
-                || view.entrance < 1.0
-        }
-        VisualMode::Ready { .. } | VisualMode::Hidden => false,
-    }
+fn should_continue_tick(view: &View) -> bool {
+    !view.reduced_motion
+        && (matches!(
+            view.mode,
+            VisualMode::Listening { .. } | VisualMode::Thinking { .. }
+        ) || !view.presence.is_settled())
 }
 
 /// Advances radial waves, right-edge G2 liquid tension, spring pill width, and right-to-left pull.
@@ -392,9 +373,6 @@ fn tick(view: &mut View, now_us: i64, level: &Level) -> bool {
     view.now_us = now_us;
     if view.reduced_motion || view.mode == VisualMode::Hidden {
         return false;
-    }
-    if view.mode_started_us == 0 {
-        view.mode_started_us = now_us;
     }
     if view.last_draw_us != 0 && now_us - view.last_draw_us < SAMPLE_EVERY_US {
         return false;
@@ -406,7 +384,7 @@ fn tick(view: &mut View, now_us: i64, level: &Level) -> bool {
     };
     let dt = f64::from(dt_ms) / 1000.0;
     view.last_draw_us = now_us;
-    view.entrance = (view.entrance + dt * 5.5).min(1.0);
+    let moving = view.presence.advance(dt_ms, false);
 
     match view.mode {
         VisualMode::Listening { .. } => {
@@ -425,11 +403,8 @@ fn tick(view: &mut View, now_us: i64, level: &Level) -> bool {
             view.surface_energy = (view.surface_energy - dt * 1.2).max(0.24);
             true
         }
-        VisualMode::Notice => {
-            let elapsed = (now_us - view.mode_started_us).max(0);
-            elapsed < 420_000 || view.entrance < 1.0
-        }
-        VisualMode::Ready { .. } | VisualMode::Hidden => false,
+        VisualMode::Notice | VisualMode::Ready { .. } => moving,
+        VisualMode::Hidden => false,
     }
 }
 
@@ -498,7 +473,7 @@ fn sync_tick(widgets: &Widgets, animate: bool) {
         let (stop, redraw) = {
             let mut v = view.borrow_mut();
             let now_us = clock.frame_time();
-            if !should_continue_tick(&v, now_us) || v.reduced_motion {
+            if !should_continue_tick(&v) {
                 (true, false)
             } else {
                 update_elapsed_timer(&mut v, now_us, &timer);
@@ -506,15 +481,15 @@ fn sync_tick(widgets: &Widgets, animate: bool) {
                 if dirty {
                     sync_ribbon(&mut v, &clip, &viewport, &live);
                 }
-                (!should_continue_tick(&v, now_us), dirty)
+                (!should_continue_tick(&v), dirty)
             }
         };
+        if redraw {
+            area.queue_draw();
+        }
         if stop {
             *slot.borrow_mut() = None;
             return glib::ControlFlow::Break;
-        }
-        if redraw {
-            area.queue_draw();
         }
         glib::ControlFlow::Continue
     });
@@ -542,8 +517,17 @@ fn bar_height(rms: f32) -> f32 {
 
 fn update_view_for_event(view: &mut View, event: &UiEvent) -> u64 {
     let reduced = view.reduced_motion;
+    // Grow Calliope inside the fixed ring. Never move the caption or clock.
+    let target = match event {
+        UiEvent::Listening { .. } => 1.0,
+        UiEvent::Thinking { .. } => 0.7,
+        UiEvent::Notice(_) => 0.35,
+        UiEvent::Ready { .. } | UiEvent::Hidden => 0.0,
+        UiEvent::Live(_) => return view.state_seq,
+    };
+    view.presence
+        .set_target(target, reduced || matches!(event, UiEvent::Hidden));
     view.state_seq += 1;
-    view.mode_started_us = 0;
     match event {
         UiEvent::Listening { raw } => {
             view.mode = VisualMode::Listening { raw: *raw };
@@ -553,7 +537,6 @@ fn update_view_for_event(view: &mut View, event: &UiEvent) -> u64 {
             view.started_us = 0;
             view.last_second = -1;
             view.last_draw_us = 0;
-            view.entrance = if reduced { 1.0 } else { 0.0 };
             view.surface_energy = 0.45;
             view.chin_width = 46.0;
             clear_view_text(view);
@@ -584,7 +567,6 @@ fn update_view_for_event(view: &mut View, event: &UiEvent) -> u64 {
             view.mode = VisualMode::Notice;
             view.voice.set_phase(VoicePhase::Error, reduced);
             view.last_draw_us = 0;
-            view.entrance = if reduced { 1.0 } else { 0.0 };
             view.target_text = text.clone();
             view.revealed_chars = text.chars().count();
             view.char_born_us.clear();
@@ -675,7 +657,7 @@ fn apply_thinking_widgets(widgets: &Widgets) {
 }
 
 fn apply_ready_widgets(widgets: &Widgets, seq: u64) {
-    sync_tick(widgets, false);
+    sync_tick(widgets, true);
     widgets.timer.add_css_class("timer-ready");
     widgets.timer.set_margin_start(14);
     widgets.timer.set_visible(true);
@@ -1138,15 +1120,7 @@ fn hide_later(widgets: Widgets, seq: u64, delay: Duration) {
     glib::timeout_add_local_once(delay, move || {
         let still_same = widgets.view.borrow().state_seq == seq;
         if still_same {
-            sync_tick(&widgets, false);
-            {
-                let mut v = widgets.view.borrow_mut();
-                v.mode = VisualMode::Hidden;
-                clear_view_text(&mut v);
-            }
-            widgets.clip.set_visible(false);
-            widgets.timer.set_visible(false);
-            widgets.window.set_visible(false);
+            apply(&widgets, UiEvent::Hidden);
         }
     });
 }
@@ -1280,10 +1254,31 @@ mod tests {
 
         update_view_for_event(&mut view, &UiEvent::Ready { raw: false });
         assert_eq!(overlay_draw::accent_rgb(view.mode), MINT);
-        assert!(!tick(&mut view, 200_000, &level));
+        assert!(tick(&mut view, 200_000, &level));
+        for now in [300_000, 400_000, 500_000, 600_000] {
+            tick(&mut view, now, &level);
+        }
+        assert!(!should_continue_tick(&view));
 
         view.reduced_motion = true;
         update_view_for_event(&mut view, &UiEvent::Thinking { raw: false });
-        assert!(!tick(&mut view, 300_000, &level));
+        assert!(!tick(&mut view, 700_000, &level));
+        assert!(view.presence.is_settled());
+    }
+
+    #[test]
+    fn notice_interrupts_without_restarting_the_portrait() {
+        let mut view = View::default();
+        let level = Level::default();
+        update_view_for_event(&mut view, &UiEvent::Listening { raw: true });
+        tick(&mut view, 100_000, &level);
+        let visible = view.presence.value();
+        assert!(visible > 0.0 && visible < 1.0);
+        update_view_for_event(&mut view, &UiEvent::Notice("No audio".into()));
+        assert_eq!(view.presence.value(), visible);
+        update_view_for_event(&mut view, &UiEvent::Hidden);
+        assert!(!should_continue_tick(&view));
+        assert!(view.target_text.is_empty());
+        assert_eq!(view.presence.value(), 0.0);
     }
 }

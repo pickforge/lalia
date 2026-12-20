@@ -14,7 +14,8 @@ import 'theme.dart';
 import 'widgets.dart';
 
 class HistoryScreen extends StatefulWidget {
-  const HistoryScreen({super.key});
+  const HistoryScreen({super.key, required this.search});
+  final FocusNode search;
 
   @override
   State<HistoryScreen> createState() => _HistoryScreenState();
@@ -22,10 +23,11 @@ class HistoryScreen extends StatefulWidget {
 
 class _HistoryScreenState extends State<HistoryScreen> {
   final _query = TextEditingController();
-  bool _searching = false;
+  final _scroll = ScrollController();
 
   @override
   void dispose() {
+    _scroll.dispose();
     _query.dispose();
     super.dispose();
   }
@@ -41,87 +43,110 @@ class _HistoryScreenState extends State<HistoryScreen> {
         final items = history
             .where((item) => query.isEmpty || item.text.toLowerCase().contains(query))
             .toList();
-        return CustomScrollView(
-          slivers: [
-            SliverToBoxAdapter(child: _header(services)),
-            const SliverToBoxAdapter(child: _StatusBanner()),
-            if (services.updater case final updater?)
-              SliverToBoxAdapter(child: _UpdateBanner(updater)),
-            if (items.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: EmptyState(history.isEmpty ? 'Your dictations appear here.' : 'No matches.'),
-              )
-            else
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                sliver: SliverList.builder(
-                  itemCount: items.length,
-                  itemBuilder: (context, index) {
-                    final item = items[index];
-                    final newDay = index == 0 || !sameDay(items[index - 1].at, item.at);
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (newDay)
-                          Padding(
-                            padding: EdgeInsets.fromLTRB(4, index == 0 ? 4 : 16, 4, 8),
-                            child: Text(
-                              dayLabel(item.at, DateTime.now()).toUpperCase(),
-                              style: Theme.of(context).textTheme.labelSmall,
-                            ),
-                          ),
-                        _HistoryTile(item: item, latest: item.id == history.first.id),
-                      ],
-                    );
-                  },
-                ),
+        final compact =
+            MediaQuery.sizeOf(context).height - MediaQuery.viewInsetsOf(context).bottom < 440;
+        return Column(
+          children: [
+            if (!compact) _header(services),
+            if (history.isNotEmpty || _query.text.isNotEmpty)
+              _searchField(query.isNotEmpty && items.isNotEmpty ? items.first : null),
+            Expanded(
+              child: CustomScrollView(
+                controller: _scroll,
+                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                slivers: [
+                  if (compact) SliverToBoxAdapter(child: _header(services)),
+                  const SliverToBoxAdapter(child: _StatusBanner()),
+                  if (services.updater case final updater?)
+                    SliverToBoxAdapter(child: _UpdateBanner(updater)),
+                  if (items.isEmpty)
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: EmptyState(
+                        history.isEmpty ? 'Your dictations appear here.' : 'No matches.',
+                      ),
+                    )
+                  else
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                      sliver: SliverList.builder(
+                        itemCount: items.length,
+                        itemBuilder: (context, index) {
+                          final item = items[index];
+                          final newDay = index == 0 || !sameDay(items[index - 1].at, item.at);
+                          return Column(
+                            key: ValueKey(item.id),
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (newDay)
+                                Padding(
+                                  padding: EdgeInsets.fromLTRB(4, index == 0 ? 4 : 16, 4, 8),
+                                  child: Text(
+                                    dayLabel(item.at, DateTime.now()).toUpperCase(),
+                                    style: Theme.of(context).textTheme.labelSmall,
+                                  ),
+                                ),
+                              _HistoryTile(item: item, latest: item.id == history.first.id),
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                ],
               ),
+            ),
           ],
         );
       },
     );
   }
 
-  Widget _header(Services services) {
-    if (_searching) {
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
-        child: Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _query,
-                autofocus: true,
-                textInputAction: TextInputAction.search,
-                decoration: const InputDecoration(
-                  hintText: 'Search history',
-                  prefixIcon: Icon(Icons.search_rounded),
+  Widget _searchField(HistoryItem? result) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: ForgeSpacing.lg, vertical: ForgeSpacing.sm),
+    child: CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () {
+          if (_query.text.isNotEmpty) {
+            _clearSearch();
+          } else {
+            widget.search.unfocus();
+          }
+        },
+      },
+      child: TextField(
+        focusNode: widget.search,
+        controller: _query,
+        textInputAction: TextInputAction.search,
+        onChanged: (_) => _scroll.jumpTo(0),
+        onSubmitted: (_) {
+          if (result != null) _showDetails(context, result);
+        },
+        decoration: InputDecoration(
+          hintText: 'Search history',
+          prefixIcon: const Icon(Icons.search_rounded),
+          suffixIcon: _query.text.isEmpty
+              ? null
+              : IconButton(
+                  tooltip: 'Clear search',
+                  icon: const Icon(Icons.close_rounded),
+                  onPressed: _clearSearch,
                 ),
-              ),
-            ),
-            IconButton(
-              tooltip: 'Close search',
-              icon: const Icon(Icons.close_rounded),
-              onPressed: () => setState(() {
-                _searching = false;
-                _query.clear();
-              }),
-            ),
-          ],
         ),
-      );
-    }
+      ),
+    ),
+  );
+
+  void _clearSearch() {
+    _query.clear();
+    _scroll.jumpTo(0);
+    widget.search.requestFocus();
+  }
+
+  Widget _header(Services services) {
     final empty = services.history.items.isEmpty;
     return PageHeader(
       'History',
       actions: [
-        if (!empty)
-          IconButton(
-            tooltip: 'Search',
-            icon: const Icon(Icons.search_rounded),
-            onPressed: () => setState(() => _searching = true),
-          ),
         if (!empty)
           PopupMenuButton<void>(
             tooltip: 'More',
@@ -154,22 +179,31 @@ class _HistoryScreenState extends State<HistoryScreen> {
         ],
       ),
     );
-    if (clear == true) await services.history.clear();
+    if (clear == true) {
+      if (mounted) _query.clear();
+      await services.history.clear();
+    }
   }
 }
 
-class _HistoryTile extends StatelessWidget {
+class _HistoryTile extends StatefulWidget {
   const _HistoryTile({required this.item, required this.latest});
 
   final bool latest;
   final HistoryItem item;
 
   @override
+  State<_HistoryTile> createState() => _HistoryTileState();
+}
+
+class _HistoryTileState extends State<_HistoryTile> with _CopyFeedback {
+  @override
   Widget build(BuildContext context) {
+    final item = widget.item;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Dismissible(
-        key: ValueKey(item.id),
+        key: ValueKey('dismiss-${item.id}'),
         direction: DismissDirection.endToStart,
         background: Container(
           alignment: Alignment.centerRight,
@@ -184,23 +218,37 @@ class _HistoryTile extends StatelessWidget {
         child: SurfaceCard(
           child: InkWell(
             onTap: () => _showDetails(context, item),
-            onLongPress: () => _copy(context, item.text),
+            onLongPress: () => copy(item.text),
             child: Padding(
               padding: const EdgeInsets.symmetric(
                 horizontal: ForgeSpacing.lg,
                 vertical: ForgeSpacing.sm,
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+              child: Row(
                 children: [
-                  Text(
-                    item.text,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 15.5, height: 1.45),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          item.text,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 15.5, height: 1.45),
+                        ),
+                        const SizedBox(height: ForgeSpacing.xs),
+                        _Meta(item: item),
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: ForgeSpacing.xs),
-                  _Meta(item: item, latest: latest),
+                  const SizedBox(width: ForgeSpacing.sm),
+                  if (widget.latest || feedback != null)
+                    copyButton(item.text)
+                  else
+                    const SizedBox(
+                      width: ForgeSpacing.touchTargetMin,
+                      child: Icon(Icons.chevron_right_rounded, color: Palette.muted),
+                    ),
                 ],
               ),
             ),
@@ -211,16 +259,7 @@ class _HistoryTile extends StatelessWidget {
   }
 }
 
-class _LatestCopy extends StatefulWidget {
-  const _LatestCopy(this.text);
-
-  final String text;
-
-  @override
-  State<_LatestCopy> createState() => _LatestCopyState();
-}
-
-class _LatestCopyState extends State<_LatestCopy> {
+mixin _CopyFeedback<T extends StatefulWidget> on State<T> {
   Timer? feedback;
 
   @override
@@ -229,8 +268,15 @@ class _LatestCopyState extends State<_LatestCopy> {
     super.dispose();
   }
 
-  Future<void> copy() async {
-    await Clipboard.setData(ClipboardData(text: widget.text));
+  Future<void> copy(String text) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+    } on PlatformException {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Could not copy')));
+      }
+      return;
+    }
     if (!mounted) return;
     feedback?.cancel();
     setState(() {
@@ -238,8 +284,7 @@ class _LatestCopyState extends State<_LatestCopy> {
     });
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget copyButton(String text) {
     final copied = feedback != null;
     final label = copied ? 'Copied' : 'Copy';
     return Semantics(
@@ -255,7 +300,7 @@ class _LatestCopyState extends State<_LatestCopy> {
             color: copied ? ForgeColors.ember : ForgeColors.marble,
             size: 20,
           ),
-          onPressed: copy,
+          onPressed: () => copy(text),
         ),
       ),
     );
@@ -263,9 +308,7 @@ class _LatestCopyState extends State<_LatestCopy> {
 }
 
 class _Meta extends StatelessWidget {
-  const _Meta({required this.item, required this.latest});
-
-  final bool latest;
+  const _Meta({required this.item});
   final HistoryItem item;
 
   @override
@@ -299,7 +342,6 @@ class _Meta extends StatelessWidget {
         Text(clock(item.at), style: meta),
         Text(seconds(item.audioMs), style: meta),
         if (item.delivered == false) const Tag('Not inserted'),
-        if (latest) _LatestCopy(item.text),
       ],
     );
   }
@@ -318,83 +360,73 @@ void _delete(BuildContext context, HistoryItem item) {
     );
 }
 
-void _copy(BuildContext context, String text) {
-  Clipboard.setData(ClipboardData(text: text));
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(const SnackBar(content: Text('Copied')));
+void _showDetails(BuildContext context, HistoryItem item) {
+  FocusScope.of(context).unfocus();
+  final details = _Details(item: item);
+  Navigator.of(context).push(
+    MediaQuery.disableAnimationsOf(context)
+        ? PageRouteBuilder<void>(
+            transitionDuration: Duration.zero,
+            reverseTransitionDuration: Duration.zero,
+            pageBuilder: (_, _, _) => details,
+          )
+        : MaterialPageRoute<void>(builder: (_) => details),
+  );
 }
 
-void _showDetails(BuildContext context, HistoryItem item) {
-  showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    builder: (sheet) => SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * 0.8),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                '${dayLabel(item.at, DateTime.now())}, ${clock(item.at)}',
-                style: Theme.of(sheet).textTheme.labelSmall,
-              ),
-              const SizedBox(height: 12),
-              Flexible(
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      SelectableText(item.text, style: const TextStyle(fontSize: 17, height: 1.5)),
-                      if (item.transcript != item.text) ...[
-                        const SizedBox(height: 16),
-                        Text('WHISPER HEARD', style: Theme.of(sheet).textTheme.labelSmall),
-                        const SizedBox(height: 6),
-                        SelectableText(
-                          item.transcript,
-                          style: const TextStyle(color: Palette.muted, height: 1.45),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      icon: const Icon(Icons.delete_outline_rounded, size: 20),
-                      style: OutlinedButton.styleFrom(foregroundColor: Palette.danger),
-                      label: const Text('Delete'),
-                      onPressed: () {
-                        Navigator.pop(sheet);
-                        _delete(context, item);
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: FilledButton.icon(
-                      icon: const Icon(Icons.copy_rounded, size: 20),
-                      label: const Text('Copy'),
-                      onPressed: () {
-                        Navigator.pop(sheet);
-                        _copy(context, item.text);
-                      },
-                    ),
-                  ),
-                ],
+class _Details extends StatefulWidget {
+  const _Details({required this.item});
+  final HistoryItem item;
+
+  @override
+  State<_Details> createState() => _DetailsState();
+}
+
+class _DetailsState extends State<_Details> with _CopyFeedback {
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
+    return Scaffold(
+      appBar: AppBar(
+        actions: [
+          IconButton(
+            tooltip: 'Delete',
+            icon: const Icon(Icons.delete_outline_rounded),
+            onPressed: () {
+              Navigator.pop(context);
+              _delete(context, item);
+            },
+          ),
+          copyButton(item.text),
+          const SizedBox(width: ForgeSpacing.sm),
+        ],
+      ),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(ForgeSpacing.inset),
+          children: [
+            Text(
+              dayLabel(item.at, DateTime.now()),
+              style: Theme.of(context).textTheme.headlineMedium,
+            ),
+            const SizedBox(height: ForgeSpacing.sm),
+            _Meta(item: item),
+            const SizedBox(height: ForgeSpacing.xl),
+            SelectableText(item.text, style: const TextStyle(fontSize: 17, height: 1.5)),
+            if (item.transcript != item.text) ...[
+              const SizedBox(height: ForgeSpacing.xl),
+              Text('WHISPER HEARD', style: Theme.of(context).textTheme.labelSmall),
+              const SizedBox(height: ForgeSpacing.sm),
+              SelectableText(
+                item.transcript,
+                style: const TextStyle(color: Palette.muted, height: 1.45),
               ),
             ],
-          ),
+          ],
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Tells why the bubble would not work right now: setup left to do, or a snooze.
