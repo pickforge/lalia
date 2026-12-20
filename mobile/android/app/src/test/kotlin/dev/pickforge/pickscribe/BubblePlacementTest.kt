@@ -67,23 +67,28 @@ class BubblePlacementTest {
     }
 
     @Test
-    fun captionFollowsTheKeyboardOrUsesTheWiderSide() {
-        val left = Area(10, 500, 110, 600)
-        val right = Area(890, 500, 990, 600)
-        val open = CaptionPlacement(phone, left, keyboardTop = 1400, gap = 10)
-        assertEquals(400 to 1350, open.position(200, 40))
-        assertEquals(120 to 530, CaptionPlacement(phone, left, null, 10).position(200, 40))
-        assertEquals(680 to 530, CaptionPlacement(phone, right, null, 10).position(200, 40))
-        assertEquals(280, open.limit(280))
-        assertEquals(440, CaptionPlacement(phone, Area(460, 0, 560, 100), null, 10).limit(500))
+    fun captionStaysLevelWithTheFaceAndFollowsTheWiderSide() {
+        val left = CaptionPlacement(phone, Area(10, 500, 110, 600), 128)
+        val right = CaptionPlacement(phone, Area(890, 500, 990, 600), 128)
+        assertEquals(110 to 525, left.position(200, 40))
+        assertEquals(690 to 525, right.position(200, 40))
+        assertEquals(280, left.limit(280))
+        assertEquals(450, CaptionPlacement(phone, Area(460, 0, 560, 100), 128).limit(500))
+        assertEquals(790 to 10, CaptionPlacement(phone, Area(990, -30, 1090, 70), 128).position(200, 40))
     }
 
     @Test
-    fun retargetFromVisibleWidthUnlessMotionIsReduced() {
-        assertEquals(170, captionStart(170, 280, 280, false))
-        assertEquals(210, captionStart(210, 120, 280, false))
-        assertEquals(120, captionStart(210, 120, 280, true))
-        assertEquals(140, captionStart(210, 120, 140, false))
+    fun captionStacksNextToTheBubbleInNarrowWindows() {
+        val narrow = Area(10, 20, 290, 600)
+        val top = CaptionPlacement(narrow, Area(80, 20, 180, 120), 128)
+        val bottom = CaptionPlacement(narrow, Area(100, 500, 200, 600), 128)
+        assertEquals(280, top.limit(320))
+        assertEquals(10 to 120, top.position(280, 60))
+        assertEquals(50 to 440, bottom.position(200, 60))
+    }
+
+    @Test
+    fun reconcileCorrectionsAndSlidingWindows() {
         assertEquals("…last words", captionTail("first last words", 12))
         assertEquals("oversized", captionTail("an oversized", 4))
         assertEquals(11, commonPrefixLength("Hello world", "Hello world again"))

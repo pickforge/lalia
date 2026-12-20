@@ -9,7 +9,6 @@ import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.res.Configuration
 import android.content.pm.PackageManager
-import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -139,12 +138,7 @@ class DictationService : AccessibilityService(), Bubble.Actions {
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         if (!screenOn) return
         val type = event.eventType
-        if (state != State.IDLE) {
-            if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
-                caption.keyboardChanged(keyboardTop(), bubble.frame, bubble.area)
-            }
-            return
-        }
+        if (state != State.IDLE) return
         if (bubble.isShown &&
             (type == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED ||
                 type == AccessibilityEvent.TYPE_VIEW_CLICKED)
@@ -251,19 +245,6 @@ class DictationService : AccessibilityService(), Bubble.Actions {
 
     private fun keyboardVisible() =
         windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
-
-    private fun keyboardTop(): Int? {
-        val ime = windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
-            ?: return null
-        val bounds = Rect()
-        ime.getBoundsInScreen(bounds)
-        if (bounds.isEmpty) return null
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) return bounds.top
-        // Older overlays count pixels from inside the system bars.
-        val location = IntArray(2)
-        bubble.view.getLocationOnScreen(location)
-        return bounds.top - (location[1] - bubble.frame.top)
-    }
 
     override fun onTap() {
         when (state) {
@@ -420,7 +401,7 @@ class DictationService : AccessibilityService(), Bubble.Actions {
     private fun showPartial(forSession: Int?, text: String?) {
         if (forSession != session || (state != State.LISTENING && state != State.THINKING)) return
         bubble.removeHint()
-        caption.show(text.orEmpty(), bubble.frame, bubble.area, keyboardTop(), raw)
+        caption.show(text.orEmpty(), bubble.frame, bubble.area, raw)
     }
 
     private fun deliver(result: Map<*, *>?) {
@@ -464,7 +445,7 @@ class DictationService : AccessibilityService(), Bubble.Actions {
         state = State.NOTICE
         bubble.removeHint()
         bubble.view.notice()
-        caption.notice(message, bubble.frame, bubble.area, keyboardTop())
+        caption.notice(message, bubble.frame, bubble.area)
         main.postDelayed(holdTimeout, NOTICE_HOLD_MS)
     }
 
