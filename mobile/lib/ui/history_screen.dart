@@ -219,43 +219,42 @@ class _HistoryTileState extends State<_HistoryTile> with _CopyFeedback {
           child: InkWell(
             onTap: () => _showDetails(context, item),
             onLongPress: () => copy(item.text),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: ForgeSpacing.lg,
-                vertical: ForgeSpacing.sm,
-              ),
-              child: Row(
-                children: [
-                  Expanded(child: _summary(item)),
-                  const SizedBox(width: ForgeSpacing.sm),
-                  if (widget.latest || feedback != null)
-                    copyButton(item.text)
-                  else
-                    const SizedBox(
-                      width: ForgeSpacing.touchTargetMin,
-                      child: Icon(Icons.chevron_right_rounded, color: Palette.muted),
-                    ),
-                ],
-              ),
-            ),
+            child: _content(item),
           ),
         ),
       ),
     );
   }
 
-  Widget _summary(HistoryItem item) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Text(
-        item.text,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 15.5, height: 1.45),
-      ),
-      const SizedBox(height: ForgeSpacing.xs),
-      _Meta(item: item),
-    ],
+  Widget _content(HistoryItem item) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: ForgeSpacing.lg, vertical: ForgeSpacing.sm),
+    child: Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                item.text,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 15.5, height: 1.45),
+              ),
+              const SizedBox(height: ForgeSpacing.xs),
+              _Meta(item: item),
+            ],
+          ),
+        ),
+        const SizedBox(width: ForgeSpacing.sm),
+        if (widget.latest || feedback != null)
+          copyButton(item.text)
+        else
+          const SizedBox(
+            width: ForgeSpacing.touchTargetMin,
+            child: Icon(Icons.chevron_right_rounded, color: Palette.muted),
+          ),
+      ],
+    ),
   );
 }
 
