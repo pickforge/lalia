@@ -600,7 +600,7 @@ private class LiquidGlassCaptionView(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             StaticLayout.Builder.obtain(text, 0, text.length, noticePaint, room)
                 .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                .setMaxLines(2)
+                .setMaxLines(4)
                 .setEllipsize(android.text.TextUtils.TruncateAt.END)
                 .setIncludePad(false)
                 .build()
