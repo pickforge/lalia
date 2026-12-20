@@ -94,49 +94,7 @@ class _ModelCard extends StatelessWidget {
                 if (!downloaded)
                   ModelDownload(model: model)
                 else
-                  Container(
-                    color: selected ? ForgeTheme.of(context).selection : null,
-                    constraints: const BoxConstraints(minHeight: ForgeSpacing.listRowMinHeight),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: ForgeSpacing.md,
-                      vertical: ForgeSpacing.sm,
-                    ),
-                    child: Row(
-                      children: [
-                        Semantics(
-                          container: true,
-                          liveRegion: true,
-                          selected: selected,
-                          label: '${model.name} downloaded',
-                          child: const ExcludeSemantics(child: ForgeProgressRing(value: 1)),
-                        ),
-                        const SizedBox(width: ForgeSpacing.sm),
-                        Expanded(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(model.name, style: Theme.of(context).textTheme.titleMedium),
-                              if (selected) const Text('Selected', style: ForgeTheme.stateLabel),
-                            ],
-                          ),
-                        ),
-                        if (!selected)
-                          ForgeButton(
-                            scale: ForgeControlScale.original,
-                            label: 'Use',
-                            onPressed: () => services.settings.update(
-                              services.settings.settings.copyWith(model: model.id),
-                            ),
-                          ),
-                        IconButton(
-                          tooltip: 'Delete',
-                          icon: const Icon(Icons.delete_outline_rounded),
-                          onPressed: () => _confirmDelete(context, services),
-                        ),
-                      ],
-                    ),
-                  ),
+                  _installedRow(context, services, selected),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(
                     ForgeSpacing.md,
@@ -163,6 +121,46 @@ class _ModelCard extends StatelessWidget {
       },
     );
   }
+
+  Widget _installedRow(BuildContext context, Services services, bool selected) => Container(
+    color: selected ? ForgeTheme.of(context).selection : null,
+    constraints: const BoxConstraints(minHeight: ForgeSpacing.listRowMinHeight),
+    padding: const EdgeInsets.symmetric(horizontal: ForgeSpacing.md, vertical: ForgeSpacing.sm),
+    child: Row(
+      children: [
+        Semantics(
+          container: true,
+          liveRegion: true,
+          selected: selected,
+          label: '${model.name} downloaded',
+          child: const ExcludeSemantics(child: ForgeProgressRing(value: 1)),
+        ),
+        const SizedBox(width: ForgeSpacing.sm),
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(model.name, style: Theme.of(context).textTheme.titleMedium),
+              if (selected) const Text('Selected', style: ForgeTheme.stateLabel),
+            ],
+          ),
+        ),
+        if (!selected)
+          ForgeButton(
+            scale: ForgeControlScale.original,
+            label: 'Use',
+            onPressed: () =>
+                services.settings.update(services.settings.settings.copyWith(model: model.id)),
+          ),
+        IconButton(
+          tooltip: 'Delete',
+          icon: const Icon(Icons.delete_outline_rounded),
+          onPressed: () => _confirmDelete(context, services),
+        ),
+      ],
+    ),
+  );
 
   Future<void> _confirmDelete(BuildContext context, Services services) async {
     if (!await _confirmModel(context, model, delete: true)) return;
@@ -217,6 +215,24 @@ class _ModelDownloadState extends State<ModelDownload> {
       (_, String _) => ('Retry', Icons.refresh_rounded),
       _ => ('Download', Icons.download_rounded),
     };
+    final status = Stack(
+      children: [
+        // Reserve enough space for the largest transfer label at this text scale.
+        Opacity(
+          opacity: 0,
+          child: Text(downloadStatus(1, model.bytes), style: ForgeTheme.stateLabel),
+        ),
+        Semantics(
+          liveRegion: error != null,
+          child: Text(
+            error ?? (progress == null ? label : downloadStatus(progress, model.bytes)),
+            style: ForgeTheme.stateLabel.copyWith(
+              color: error == null ? ForgeColors.muted : ForgeColors.ember,
+            ),
+          ),
+        ),
+      ],
+    );
     return CallbackShortcuts(
       bindings: {if (progress != null) const SingleActivator(LogicalKeyboardKey.escape): cancel},
       child: Container(
@@ -237,25 +253,7 @@ class _ModelDownloadState extends State<ModelDownload> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(model.name, style: Theme.of(context).textTheme.titleMedium),
-                  Stack(
-                    children: [
-                      // Reserve enough space for the largest transfer label at this text scale.
-                      Opacity(
-                        opacity: 0,
-                        child: Text(downloadStatus(1, model.bytes), style: ForgeTheme.stateLabel),
-                      ),
-                      Semantics(
-                        liveRegion: error != null,
-                        child: Text(
-                          error ??
-                              (progress == null ? label : downloadStatus(progress, model.bytes)),
-                          style: ForgeTheme.stateLabel.copyWith(
-                            color: error == null ? ForgeColors.muted : ForgeColors.ember,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                  status,
                 ],
               ),
             ),

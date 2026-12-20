@@ -590,6 +590,10 @@ class _Banner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final heading = Semantics(
+      liveRegion: true,
+      child: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
       child: SurfaceCard(
@@ -607,13 +611,7 @@ class _Banner extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        title,
-                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-                      ),
-                    ),
+                    heading,
                     const SizedBox(height: 2),
                     Text(subtitle, style: const TextStyle(fontSize: 13, color: Palette.muted)),
                   ],
