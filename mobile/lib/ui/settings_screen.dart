@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:pickforge_brand/pickforge_brand.dart';
 
 import '../bridge.dart';
 import '../models.dart';
@@ -38,7 +39,12 @@ class SettingsScreen extends StatelessWidget {
                   SettingRow(
                     icon: Icons.bedtime_outlined,
                     title: 'Paused ${until(snoozed, now)}',
-                    trailing: TextButton(onPressed: system.resume, child: const Text('Resume')),
+                    trailing: ForgeButton(
+                      scale: ForgeControlScale.original,
+                      style: ForgeButtonStyle.secondary,
+                      onPressed: system.resume,
+                      label: 'Resume',
+                    ),
                   ),
                 SettingRow(
                   icon: Icons.block_rounded,
@@ -125,16 +131,23 @@ class _Permissions extends StatelessWidget {
           title: 'Microphone',
           trailing: system.status.microphone
               ? const _Granted('Allowed')
-              : TextButton(onPressed: system.bridge.requestMicrophone, child: const Text('Allow')),
+              : ForgeButton(
+                  scale: ForgeControlScale.original,
+                  style: ForgeButtonStyle.secondary,
+                  onPressed: system.bridge.requestMicrophone,
+                  label: 'Allow',
+                ),
         ),
         SettingRow(
           icon: Icons.bubble_chart_outlined,
           title: 'Bubble service',
           trailing: system.status.service
               ? const _Granted('On')
-              : TextButton(
+              : ForgeButton(
+                  scale: ForgeControlScale.original,
+                  style: ForgeButtonStyle.secondary,
                   onPressed: system.bridge.openAccessibilitySettings,
-                  child: const Text('Turn on'),
+                  label: 'Turn on',
                 ),
         ),
       ],
@@ -243,7 +256,14 @@ class _Preview extends StatelessWidget {
                 children: [
                   Container(width: 2, height: 18, color: Palette.ember),
                   const SizedBox(width: 8),
-                  const Text('Message', style: TextStyle(color: Palette.faint, fontSize: 15)),
+                  const Expanded(
+                    child: Text(
+                      'Message',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: Palette.faint, fontSize: 15),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -287,10 +307,10 @@ class _SliderRow extends StatelessWidget {
       padding: const EdgeInsets.only(top: 8),
       child: Column(
         children: [
-          Row(
+          OverflowBar(
+            alignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(label, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-              const Spacer(),
               Text(
                 display,
                 style: const TextStyle(fontFamily: mono, fontSize: 13, color: Palette.muted),

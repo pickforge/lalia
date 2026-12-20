@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../services.dart';
 import 'dictionary_screen.dart';
 import 'history_screen.dart';
 import 'settings_screen.dart';
@@ -29,6 +30,8 @@ class _HomeShellState extends State<HomeShell> {
     return CallbackShortcuts(
       bindings: {
         if (_tab == 0) ...{
+          if (ServicesScope.of(context).updater case final updater?)
+            const SingleActivator(LogicalKeyboardKey.escape): updater.cancel,
           const SingleActivator(LogicalKeyboardKey.keyK, control: true): _search.requestFocus,
           const SingleActivator(LogicalKeyboardKey.keyF, control: true): _search.requestFocus,
         },

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:pickforge_brand/pickforge_brand.dart';
 
 import '../dictionary.dart';
 import '../services.dart';
@@ -13,10 +14,10 @@ class DictionaryScreen extends StatelessWidget {
     final store = ServicesScope.of(context).dictionary;
     return Scaffold(
       backgroundColor: Colors.transparent,
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: ForgeButton(
+        scale: ForgeControlScale.original,
         onPressed: () => showEntrySheet(context),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Add word'),
+        label: 'Add word',
       ),
       body: ListenableBuilder(
         listenable: store,
@@ -154,6 +155,7 @@ class _EntrySheetState extends State<_EntrySheet> {
       return;
     }
     if (!await widget.store.add(entry)) {
+      if (!mounted) return;
       setState(() => _error = 'This word is already in the dictionary.');
       return;
     }
@@ -162,7 +164,7 @@ class _EntrySheetState extends State<_EntrySheet> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -170,23 +172,26 @@ class _EntrySheetState extends State<_EntrySheet> {
         children: [
           Text('Add word', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 20),
-          TextField(
+          ForgeField(
+            scale: ForgeControlScale.original,
             controller: _text,
             autofocus: true,
             textCapitalization: TextCapitalization.sentences,
             textInputAction: TextInputAction.next,
-            decoration: InputDecoration(labelText: 'Spelling', errorText: _error),
+            label: 'Spelling',
+            error: _error,
             onChanged: (_) => setState(() => _error = null),
           ),
           const SizedBox(height: 12),
-          TextField(
+          ForgeField(
+            scale: ForgeControlScale.original,
             controller: _heard,
             textInputAction: TextInputAction.done,
-            decoration: const InputDecoration(labelText: 'Whisper hears (optional)'),
+            label: 'Whisper hears (optional)',
             onSubmitted: (_) => _save(),
           ),
           const SizedBox(height: 20),
-          FilledButton(onPressed: _save, child: const Text('Add')),
+          ForgeButton(scale: ForgeControlScale.original, onPressed: _save, label: 'Add'),
         ],
       ),
     );

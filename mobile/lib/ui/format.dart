@@ -45,3 +45,12 @@ String until(DateTime at, DateTime now) {
   if (days == 1) return 'until tomorrow ${clock(at)}';
   return 'until ${at.day} ${_months[at.month - 1]} ${clock(at)}';
 }
+
+// Receiving the last byte does not mean that verification has passed.
+double pendingProgress(double progress) => progress.clamp(0.0, 0.999);
+
+String downloadStatus(double progress, int bytes) {
+  final received = (progress.clamp(0, 1) * bytes / 1e6).floor();
+  final total = (bytes / 1e6).round();
+  return '${(pendingProgress(progress) * 100).floor()}% · $received / $total MB';
+}

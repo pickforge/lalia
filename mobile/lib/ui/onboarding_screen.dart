@@ -59,14 +59,17 @@ class OnboardingScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 20),
                 ForgeButton(
+                  scale: ForgeControlScale.original,
                   label: 'Done',
                   onPressed: ready ? () => _finish(context, services) : null,
                 ),
                 if (first && !ready) ...[
                   const SizedBox(height: 8),
-                  TextButton(
+                  ForgeButton(
+                    scale: ForgeControlScale.original,
+                    style: ForgeButtonStyle.secondary,
                     onPressed: () => _finish(context, services),
-                    child: const Text('Skip for now', style: TextStyle(color: Palette.muted)),
+                    label: 'Skip for now',
                   ),
                 ],
               ],
@@ -170,7 +173,11 @@ class _Step extends StatelessWidget {
                   padding: const EdgeInsets.only(left: 46, top: 14),
                   child: Align(
                     alignment: Alignment.centerLeft,
-                    child: ForgeButton(label: action!, onPressed: onPressed),
+                    child: ForgeButton(
+                      scale: ForgeControlScale.original,
+                      label: action!,
+                      onPressed: onPressed,
+                    ),
                   ),
                 ),
             ],

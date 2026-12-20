@@ -101,36 +101,47 @@ class SettingRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (trailing != null) {
+      return ListTile(
+        minTileHeight: 56,
+        leading: icon == null ? null : Icon(icon, size: 22),
+        title: OverflowBar(
+          alignment: MainAxisAlignment.spaceBetween,
+          overflowAlignment: OverflowBarAlignment.start,
+          spacing: ForgeSpacing.sm,
+          children: [Text(title), trailing!],
+        ),
+        onTap: onTap,
+      );
+    }
     return ListTile(
       minTileHeight: 56,
       leading: icon == null ? null : Icon(icon, size: 22),
       title: Text(title),
       onTap: onTap,
-      trailing:
-          trailing ??
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (value != null)
-                ConstrainedBox(
-                  // Large text leaves the title more room, so it never breaks inside a word.
-                  constraints: BoxConstraints(
-                    maxWidth:
-                        MediaQuery.sizeOf(context).width *
-                        (MediaQuery.textScalerOf(context).scale(1) > 1.5 ? 0.26 : 0.42),
-                  ),
-                  child: Text(
-                    value!,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Palette.muted, fontSize: 14),
-                  ),
-                ),
-              if (onTap != null) ...[
-                const SizedBox(width: 4),
-                const Icon(Icons.chevron_right_rounded, color: Palette.muted),
-              ],
-            ],
-          ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (value != null)
+            ConstrainedBox(
+              // Large text leaves the title more room, so it never breaks inside a word.
+              constraints: BoxConstraints(
+                maxWidth:
+                    MediaQuery.sizeOf(context).width *
+                    (MediaQuery.textScalerOf(context).scale(1) > 1.5 ? 0.26 : 0.42),
+              ),
+              child: Text(
+                value!,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Palette.muted, fontSize: 14),
+              ),
+            ),
+          if (onTap != null) ...[
+            const SizedBox(width: 4),
+            const Icon(Icons.chevron_right_rounded, color: Palette.muted),
+          ],
+        ],
+      ),
     );
   }
 }

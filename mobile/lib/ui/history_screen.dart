@@ -170,11 +170,17 @@ class _HistoryScreenState extends State<HistoryScreen> {
         title: const Text('Clear history?'),
         content: const Text('This deletes every dictation on this phone. It cannot be undone.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: Palette.danger),
+          ForgeButton(
+            scale: ForgeControlScale.original,
+            style: ForgeButtonStyle.secondary,
+            onPressed: () => Navigator.pop(context, false),
+            label: 'Cancel',
+          ),
+          ForgeButton(
+            scale: ForgeControlScale.original,
+            style: ForgeButtonStyle.ember,
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Clear'),
+            label: 'Clear',
           ),
         ],
       ),
@@ -507,14 +513,15 @@ class _UpdateBanner extends StatelessWidget {
           UpdateStage.downloading => _Banner(
             icon: Icons.downloading_rounded,
             title: 'Downloading $version',
-            subtitle: '${(updater.progress * 100).round()}%',
-            progress: updater.progress,
+            subtitle: downloadStatus(updater.progress, release.size),
+            progress: pendingProgress(updater.progress),
             action: 'Cancel',
             onPressed: updater.cancel,
           ),
           UpdateStage.installing => _Banner(
             icon: Icons.system_update_rounded,
             title: 'Installing $version',
+            progress: 1,
             subtitle: 'Confirm in the Android installer',
             action: 'Open',
             onPressed: updater.update,
@@ -543,13 +550,17 @@ class _UpdateBanner extends StatelessWidget {
           '"Allow from this source", then come back.',
         ),
         actions: [
-          TextButton(
+          ForgeButton(
+            scale: ForgeControlScale.original,
+            style: ForgeButtonStyle.secondary,
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Not now'),
+            label: 'Not now',
           ),
-          TextButton(
+          ForgeButton(
+            scale: ForgeControlScale.original,
+            style: ForgeButtonStyle.primary,
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Open settings'),
+            label: 'Open settings',
           ),
         ],
       ),
@@ -574,7 +585,7 @@ class _Banner extends StatelessWidget {
   final String action;
   final VoidCallback onPressed;
 
-  /// From 0 to 1, shown as a bar under the subtitle.
+  /// Only verified downloads show the completed ring.
   final double? progress;
 
   @override
@@ -587,23 +598,34 @@ class _Banner extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
           child: Row(
             children: [
-              Icon(icon, color: Palette.ember),
+              if (progress == null)
+                Icon(icon, color: Palette.ember)
+              else
+                ExcludeSemantics(child: ForgeProgressRing(value: progress!)),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                    Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        title,
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                      ),
+                    ),
                     const SizedBox(height: 2),
                     Text(subtitle, style: const TextStyle(fontSize: 13, color: Palette.muted)),
-                    if (progress != null) ...[
-                      const SizedBox(height: 8),
-                      LinearProgressIndicator(value: progress),
-                    ],
                   ],
                 ),
               ),
-              TextButton(onPressed: onPressed, child: Text(action)),
+              const SizedBox(width: ForgeSpacing.sm),
+              ForgeButton(
+                scale: ForgeControlScale.original,
+                style: ForgeButtonStyle.secondary,
+                onPressed: onPressed,
+                label: action,
+              ),
             ],
           ),
         ),
