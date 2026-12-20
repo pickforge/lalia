@@ -192,7 +192,7 @@ class BrandMark extends StatelessWidget {
   );
 }
 
-/// Keep the idle portrait at 90% of the bubble diameter, as in BubbleView.kt.
+/// Keep the idle portrait at 84% of the bubble diameter, as in BubbleView.kt.
 class BubbleGlyph extends StatelessWidget {
   const BubbleGlyph({super.key, required this.size, this.opacity = 1});
 
@@ -214,7 +214,12 @@ class BubbleGlyph extends StatelessWidget {
             shape: BoxShape.circle,
             border: Border.all(color: Palette.border, width: size * 0.022),
           ),
-          child: ClipOval(child: BrandMark(size: size * 0.72)),
+          child: ForgeFennec(
+            character: ForgeFennecCharacter.caliope,
+            compact: true,
+            animate: false,
+            size: Size.square(size * 0.8 * 0.84),
+          ),
         ),
       ),
     ),

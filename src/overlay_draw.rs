@@ -7,8 +7,6 @@ use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, PI, TAU};
 use gtk4::cairo;
 use pickforge_ui_tokens::VOICE_BAR_COUNT;
 
-use crate::calliope_art::{self, Pose};
-
 pub const CANVAS_WIDTH: i32 = 592;
 pub const CANVAS_HEIGHT: i32 = 148;
 pub const PILL_Y: f64 = 12.0;
@@ -24,11 +22,6 @@ pub const EMBER: Rgb = (1.0, 122.0 / 255.0, 26.0 / 255.0);
 pub const MARBLE: Rgb = (233.0 / 255.0, 230.0 / 255.0, 223.0 / 255.0);
 pub const MINT: Rgb = (52.0 / 255.0, 211.0 / 255.0, 153.0 / 255.0);
 pub const AMBER: Rgb = (245.0 / 255.0, 158.0 / 255.0, 11.0 / 255.0);
-
-pub const MARBLE_U8: (u8, u8, u8) = (233, 230, 223);
-pub const EMBER_U8: (u8, u8, u8) = (255, 122, 26);
-pub const MINT_U8: (u8, u8, u8) = (52, 211, 153);
-pub const AMBER_U8: (u8, u8, u8) = (245, 158, 11);
 
 const FLEX_START_U: f64 = 0.68;
 const SHOULDER_STEPS: usize = 3;
@@ -86,7 +79,7 @@ pub struct DrawFrame<'a> {
     pub bars: &'a [f32; VOICE_BAR_COUNT],
     pub processing_arc: f32,
     pub chin_width: f64,
-    pub bust: Option<&'a cairo::ImageSurface>,
+    pub portrait: Option<&'a cairo::ImageSurface>,
 }
 
 pub fn accent_rgb(mode: VisualMode) -> Rgb {
@@ -96,18 +89,6 @@ pub fn accent_rgb(mode: VisualMode) -> Rgb {
         VisualMode::Ready { .. } => MINT,
         VisualMode::Notice => AMBER,
         VisualMode::Hidden => MARBLE,
-    }
-}
-
-pub fn bust_spec(mode: VisualMode) -> (Pose, Option<(u8, u8, u8)>) {
-    match mode {
-        VisualMode::Listening { raw: true } => (Pose::Speaking, None),
-        VisualMode::Listening { raw: false } => (Pose::Speaking, Some(EMBER_U8)),
-        VisualMode::Thinking { raw: true } => (Pose::Thinking, None),
-        VisualMode::Thinking { raw: false } => (Pose::Thinking, Some(EMBER_U8)),
-        VisualMode::Ready { .. } => (Pose::Base, Some(MINT_U8)),
-        VisualMode::Notice => (Pose::Thinking, Some(AMBER_U8)),
-        VisualMode::Hidden => (Pose::Base, None),
     }
 }
 
@@ -397,9 +378,9 @@ fn draw_radial_medallion(cr: &cairo::Context, cx: f64, cy: f64, frame: &DrawFram
     let _ = cr.set_source(&disc);
     let _ = cr.fill();
 
-    // 3. Crisp 1-bit Bayer 4x4 Calliope bust inside the disc
-    if let Some(bust) = frame.bust {
-        draw_calliope_bust(cr, cx, cy, bust, frame);
+    // 3. Calíope inside the disc
+    if let Some(portrait) = frame.portrait {
+        draw_calliope(cr, cx, cy, portrait, frame);
     }
 
     // 4. Orbital glass rim + comet arc while thinking
@@ -478,11 +459,11 @@ fn stroke_bar_bucket(
     let _ = cr.stroke();
 }
 
-fn draw_calliope_bust(
+fn draw_calliope(
     cr: &cairo::Context,
     cx: f64,
     cy: f64,
-    bust: &cairo::ImageSurface,
+    portrait: &cairo::ImageSurface,
     frame: &DrawFrame<'_>,
 ) {
     let _ = cr.save();
@@ -498,12 +479,12 @@ fn draw_calliope_bust(
         (frame.anim_secs * 2.0).sin() * 0.8
     };
 
-    let target_w = 36.0 + 6.0 * frame.presence;
-    let scale = target_w / f64::from(calliope_art::WIDTH);
-    let target_h = f64::from(calliope_art::HEIGHT) * scale;
+    let target_w = 38.0 + 5.0 * frame.presence;
+    let scale = target_w / f64::from(portrait.width());
+    let target_h = f64::from(portrait.height()) * scale;
     cr.translate(cx - target_w / 2.0, cy - target_h / 2.0 + lift + 1.0);
     cr.scale(scale, scale);
-    let _ = cr.set_source_surface(bust, 0.0, 0.0);
+    let _ = cr.set_source_surface(portrait, 0.0, 0.0);
     cr.source().set_filter(cairo::Filter::Good);
     let _ = cr.paint();
     let _ = cr.restore();

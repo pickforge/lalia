@@ -10,7 +10,6 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
-import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.SweepGradient
@@ -27,7 +26,7 @@ import kotlin.math.pow
 import kotlin.math.sin
 
 /**
- * L3 Radial Medallion for Calliope: 1-bit Bayer 4x4 marble bust inside a Liquid Glass disc,
+ * L3 Radial Medallion for Calliope: compact Calíope Fennec inside a Liquid Glass disc,
  * ringed by 24 radial acoustic bars while listening, an orbital comet while thinking,
  * a Mint seal on ready, and one minimal chin chip below.
  */
@@ -79,11 +78,7 @@ class BubbleView(context: Context) : View(context) {
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
-    private val bustPaint = Paint().apply {
-        isFilterBitmap = false
-        isAntiAlias = false
-        isDither = false
-    }
+    private val portraitPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
     private val discClip = Path()
     private val sheenClip = Path()
@@ -92,12 +87,8 @@ class BubbleView(context: Context) : View(context) {
     private val arcBox = RectF()
     private val chipBox = RectF()
     private val spinBox = RectF()
-    private val bustDst = Rect()
-
-    private val bustMarble: Bitmap? by lazy { decodeCrisp(R.drawable.calliope_bust_marble) }
-    private val bustEmber: Bitmap? by lazy { decodeCrisp(R.drawable.calliope_bust_ember) }
-    private val bustThinking: Bitmap? by lazy { decodeCrisp(R.drawable.calliope_bust_thinking) }
-    private val bustMint: Bitmap? by lazy { decodeCrisp(R.drawable.calliope_bust_mint) }
+    private val portraitDst = RectF()
+    private val portraits = mutableMapOf<Mode, Bitmap>()
 
     init {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
@@ -250,11 +241,8 @@ class BubbleView(context: Context) : View(context) {
             Path.Direction.CW,
         )
 
-        val bustW = (discR * 1.68f).toInt()
-        val bustH = (bustW * 176f / 168f).toInt()
-        val left = (cx - bustW / 2f).toInt()
-        val top = (cy - bustH * 0.46f).toInt()
-        bustDst.set(left, top, left + bustW, top + bustH)
+        val half = discR * 0.84f
+        portraitDst.set(cx - half, cy - half, cx + half, cy + half)
 
         rim.strokeWidth = max(1f, density * 1.1f)
         barPaint.strokeWidth = max(1.4f, size * 0.024f)
@@ -311,14 +299,11 @@ class BubbleView(context: Context) : View(context) {
         canvas.drawCircle(cx, cy + discR * 0.16f, discR * 1.28f, shadow)
         canvas.drawCircle(cx, cy, discR, body)
 
-        // 4. Crisp 1-bit Bayer 4x4 Calliope bust clipped inside medallion
-        val bust = currentBust()
-        if (bust != null) {
-            canvas.save()
-            canvas.clipPath(discClip)
-            canvas.drawBitmap(bust, null, bustDst, bustPaint)
-            canvas.restore()
-        }
+        // 4. The ring carries the mode color. Keep Calíope's own coat.
+        canvas.save()
+        canvas.clipPath(discClip)
+        canvas.drawBitmap(portrait(), null, portraitDst, portraitPaint)
+        canvas.restore()
 
         // 5. Curved top white specular sheen
         canvas.save()
@@ -462,11 +447,15 @@ class BubbleView(context: Context) : View(context) {
         }
     }
 
-    private fun currentBust(): Bitmap? = when (mode) {
-        Mode.IDLE -> bustMarble
-        Mode.LISTENING -> if (raw) bustMarble else bustEmber
-        Mode.THINKING, Mode.NOTICE -> bustThinking
-        Mode.READY -> bustMint
+    private fun portrait(): Bitmap = portraits.getOrPut(mode) {
+        val resource = when (mode) {
+            Mode.IDLE -> R.drawable.caliope_idle
+            Mode.LISTENING -> R.drawable.caliope_listening
+            Mode.THINKING -> R.drawable.caliope_thinking
+            Mode.NOTICE -> R.drawable.caliope_attention
+            Mode.READY -> R.drawable.caliope_success
+        }
+        BitmapFactory.decodeResource(resources, resource)
     }
 
     private fun activeAccent(): Int = when (mode) {
@@ -483,11 +472,6 @@ class BubbleView(context: Context) : View(context) {
             Settings.Global.ANIMATOR_DURATION_SCALE,
             1f,
         ) == 0f
-    }
-
-    private fun decodeCrisp(resId: Int): Bitmap? {
-        val opts = BitmapFactory.Options().apply { inScaled = false }
-        return BitmapFactory.decodeResource(context.resources, resId, opts)
     }
 
     private fun formatTime(ms: Long): String {
