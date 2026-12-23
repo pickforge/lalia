@@ -13,7 +13,7 @@ dependencies:
     git:
       url: https://github.com/pickforge/pickforge-platform.git
       path: packages/flutter_brand
-      ref: bffe36c5e1ab4c5011ca95f5cd4df39925bc76c7
+      ref: eb6f540bf1adff9963b08d170f7a37f994439943
   crypto: ^3.0.6
   ffi: ^2.1.4
   path_provider: ^2.1.5
