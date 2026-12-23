@@ -30,7 +30,7 @@ libc = "0.2"
 liblzma = { version = "0.4", features = ["static"] }
 minisign-verify = "0.3"
 pickforge-cli-ui = { git = "https://github.com/pickforge/pickforge-platform.git", rev = "1aadac311f2bca67fd53258e76b426d42ef263f4" }
-pickforge-ui-tokens = { git = "https://github.com/pickforge/pickforge-platform.git", rev = "1aadac311f2bca67fd53258e76b426d42ef263f4" }
+pickforge-ui-tokens = { git = "https://github.com/pickforge/pickforge-platform.git", rev = "eb6f540bf1adff9963b08d170f7a37f994439943" }
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls"] }
 semver = "1"
 serde = { version = "1", features = ["derive"] }
