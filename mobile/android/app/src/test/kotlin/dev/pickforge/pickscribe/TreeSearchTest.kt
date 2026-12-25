@@ -28,4 +28,13 @@ class TreeSearchTest {
         assertNull(find(root, limit = 3))
         assertEquals("field", find(root, limit = 4))
     }
+
+    @Test
+    fun aWideContainerIsReadOnlyUpToTheLimit() {
+        // Reading a child is a call to the other app, even when the child is already gone.
+        val root = Node("root", *Array(300) { i -> if (i % 2 == 0) Node("child") else null })
+        var reads = 0
+        findInTree(root, 100, { node -> node.children.asSequence().onEach { reads++ } }, { it.focusedField })
+        assertEquals(99, reads)
+    }
 }
