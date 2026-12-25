@@ -1857,8 +1857,8 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "pickforge-cli-ui"
-version = "0.2.0"
-source = "git+https://github.com/pickforge/pickforge-platform.git?rev=1aadac311f2bca67fd53258e76b426d42ef263f4#1aadac311f2bca67fd53258e76b426d42ef263f4"
+version = "0.2.1"
+source = "git+https://github.com/pickforge/pickforge-platform.git?rev=fe53381bc86fc19d86f272f89c06780389010d79#fe53381bc86fc19d86f272f89c06780389010d79"
 
 [[package]]
 name = "pickforge-lalia"
@@ -1890,8 +1890,8 @@ dependencies = [
 
 [[package]]
 name = "pickforge-ui-tokens"
-version = "0.2.1"
-source = "git+https://github.com/pickforge/pickforge-platform.git?rev=eb6f540bf1adff9963b08d170f7a37f994439943#eb6f540bf1adff9963b08d170f7a37f994439943"
+version = "0.2.3"
+source = "git+https://github.com/pickforge/pickforge-platform.git?rev=fe53381bc86fc19d86f272f89c06780389010d79#fe53381bc86fc19d86f272f89c06780389010d79"
 
 [[package]]
 name = "pin-project-lite"
