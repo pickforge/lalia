@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -126,12 +126,22 @@ fn answered(transcript: &str, cleaned: &str) -> bool {
 
 fn read_response(response: reqwest::blocking::Response) -> Result<String> {
     let status = response.status();
+    let request_id = response
+        .headers()
+        .get("request-id")
+        .and_then(|id| id.to_str().ok())
+        .filter(|id| id.starts_with("req_"))
+        .map(str::to_string);
     let body = response.text()?;
     if !status.is_success() {
-        bail!(
-            "Anthropic API returned {status}: {}",
-            api_error_message(&body)
-        );
+        let details: Vec<String> = api_error_type(&body)
+            .into_iter()
+            .chain(request_id)
+            .collect();
+        if details.is_empty() {
+            bail!("Anthropic API returned {status}");
+        }
+        bail!("Anthropic API returned {status} ({})", details.join(", "));
     }
     parse_response(&body).context(UnusableReply)
 }
@@ -193,8 +203,9 @@ struct Block {
 }
 
 fn parse_response(body: &str) -> Result<String> {
+    // The parser's own message can quote the reply, which holds the transcript.
     let response: Response =
-        serde_json::from_str(body).context("unexpected Anthropic API response")?;
+        serde_json::from_str(body).map_err(|_| anyhow!("unexpected Anthropic API response"))?;
     match response.stop_reason.as_deref() {
         Some("refusal") => bail!("the model declined the cleanup"),
         Some("max_tokens") => bail!("the cleanup was cut off"),
@@ -209,11 +220,14 @@ fn parse_response(body: &str) -> Result<String> {
     Ok(text.trim().to_string())
 }
 
-fn api_error_message(body: &str) -> String {
-    serde_json::from_str::<Value>(body)
-        .ok()
-        .and_then(|value| value["error"]["message"].as_str().map(str::to_string))
-        .unwrap_or_else(|| body.chars().take(200).collect())
+/// Errors reach the daemon log, which must never hold dictated text. The API or a proxy can
+/// repeat the request in the message or the body, so only a well-formed error type is kept.
+fn api_error_type(body: &str) -> Option<String> {
+    let body: Value = serde_json::from_str(body).ok()?;
+    let kind = body["error"]["type"].as_str()?;
+    let well_formed =
+        kind.ends_with("_error") && kind.chars().all(|c| c.is_ascii_lowercase() || c == '_');
+    well_formed.then(|| kind.to_string())
 }
 
 #[cfg(test)]
@@ -333,8 +347,39 @@ mod tests {
     }
 
     #[test]
-    fn api_errors_show_the_message() {
-        let body = r#"{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}"#;
-        assert_eq!(api_error_message(body), "invalid x-api-key");
+    fn logged_errors_never_repeat_the_response() {
+        let said = "meet Ana at noon";
+        for (status, body) in [
+            (
+                "400 Bad Request",
+                format!(
+                    r#"{{"error":{{"type":"invalid_request_error","message":"bad text: {said}"}}}}"#
+                ),
+            ),
+            (
+                "400 Bad Request",
+                format!(r#"{{"error":{{"type":"{said}","message":"{said}"}}}}"#),
+            ),
+            ("502 Bad Gateway", format!("<html>{said}</html>")),
+            ("200 OK", format!(r#"{{"content":"{said}"}}"#)),
+        ] {
+            let error = read_response(response(status, &body)).unwrap_err();
+            // The daemon logs the whole error chain.
+            let line = format!("{error:#}");
+            assert!(!line.contains(said), "{line}");
+        }
+    }
+
+    #[test]
+    fn api_errors_show_the_status_type_and_request_id() {
+        let error = read_response(response(
+            "401 Unauthorized\r\nrequest-id: req_011CSHoEeqs5C35K2UUqR7Fy",
+            r#"{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}"#,
+        ))
+        .unwrap_err();
+        assert_eq!(
+            format!("{error:#}"),
+            "Anthropic API returned 401 Unauthorized (authentication_error, req_011CSHoEeqs5C35K2UUqR7Fy)"
+        );
     }
 }
