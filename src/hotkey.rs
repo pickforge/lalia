@@ -415,9 +415,14 @@ fn sees_chords(keys: &AttributeSetRef<KeyCode>) -> bool {
         || keys.contains(KeyCode::BTN_LEFT)
 }
 
-/// A touchpad or pen reports contact as a key. A resting finger is not a pressed button.
+/// The kernel's third pen button, which `evdev` does not name.
+const BTN_STYLUS3: KeyCode = KeyCode(0x149);
+
+/// A touchpad or pen reports contact as a key. A resting finger is not a pressed button,
+/// but the pen's own buttons, which sit in the same range of codes, are.
 fn is_touch(code: KeyCode) -> bool {
     (KeyCode::BTN_TOOL_PEN.0..=KeyCode::BTN_TOOL_QUADTAP.0).contains(&code.0)
+        && ![BTN_STYLUS3, KeyCode::BTN_STYLUS, KeyCode::BTN_STYLUS2].contains(&code)
 }
 
 /// Asks the kernel for key events only, so moving a mouse never wakes the reader.
@@ -619,6 +624,21 @@ mod tests {
             tracker.key(keyboard, KeyCode::KEY_RIGHTALT, RELEASE),
             Some(Command::Toggle { raw: false })
         );
+    }
+
+    #[test]
+    fn right_alt_with_a_stylus_button_does_nothing() {
+        let pen = Path::new("pen");
+        let keyboard = Path::new("keyboard");
+        for button in [KeyCode::BTN_STYLUS, KeyCode::BTN_STYLUS2, BTN_STYLUS3] {
+            let mut tracker = ChordTracker::default();
+            // The pen near the tablet does not count, but its side button does.
+            tracker.key(pen, KeyCode::BTN_TOOL_PEN, PRESS);
+            tracker.key(keyboard, KeyCode::KEY_RIGHTALT, PRESS);
+            tracker.key(pen, button, PRESS);
+            tracker.key(pen, button, RELEASE);
+            assert_eq!(tracker.key(keyboard, KeyCode::KEY_RIGHTALT, RELEASE), None);
+        }
     }
 
     #[test]
