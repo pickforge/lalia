@@ -130,7 +130,7 @@ fn read_response(response: reqwest::blocking::Response) -> Result<String> {
         .headers()
         .get("request-id")
         .and_then(|id| id.to_str().ok())
-        .filter(|id| id.starts_with("req_"))
+        .filter(|id| is_request_id(id))
         .map(str::to_string);
     let body = response.text()?;
     if !status.is_success() {
@@ -228,6 +228,13 @@ fn api_error_type(body: &str) -> Option<String> {
     let well_formed =
         kind.ends_with("_error") && kind.chars().all(|c| c.is_ascii_lowercase() || c == '_');
     well_formed.then(|| kind.to_string())
+}
+
+/// A proxy can put anything in the header, so only a short id without spaces or punctuation is kept.
+fn is_request_id(id: &str) -> bool {
+    id.strip_prefix("req_").is_some_and(|rest| {
+        (1..=64).contains(&rest.len()) && rest.chars().all(|c| c.is_ascii_alphanumeric())
+    })
 }
 
 #[cfg(test)]
@@ -362,12 +369,29 @@ mod tests {
             ),
             ("502 Bad Gateway", format!("<html>{said}</html>")),
             ("200 OK", format!(r#"{{"content":"{said}"}}"#)),
+            (
+                "400 Bad Request\r\nrequest-id: req_meet Ana at noon",
+                String::new(),
+            ),
         ] {
             let error = read_response(response(status, &body)).unwrap_err();
             // The daemon logs the whole error chain.
             let line = format!("{error:#}");
             assert!(!line.contains(said), "{line}");
         }
+    }
+
+    #[test]
+    fn only_short_alphanumeric_request_ids_are_logged() {
+        for id in [
+            "req_",
+            "req_meet-Ana",
+            "req_é",
+            &format!("req_{}", "a".repeat(65)),
+        ] {
+            assert!(!is_request_id(id), "{id}");
+        }
+        assert!(is_request_id("req_011CSHoEeqs5C35K2UUqR7Fy"));
     }
 
     #[test]
