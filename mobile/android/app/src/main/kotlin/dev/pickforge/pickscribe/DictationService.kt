@@ -214,7 +214,7 @@ class DictationService : AccessibilityService(), Bubble.Actions {
             setEventMask(EVENTS_IDLE)
             return
         }
-        val focused = findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        val focused = focusedNode()
         val app = focused?.packageName?.toString()
         val hiddenBecause = when {
             focused == null -> "no field has input focus"
@@ -233,6 +233,22 @@ class DictationService : AccessibilityService(), Bubble.Actions {
             bubble.hide()
             setEventMask(EVENTS_KEYBOARD_OPEN_HIDDEN)
         }
+    }
+
+    /**
+     * The node with input focus. After focus moves, some Compose apps answer with a container that
+     * does not have focus itself, so the field is looked up inside it. A real answer has focus and
+     * costs no search.
+     */
+    private fun focusedNode(): AccessibilityNodeInfo? {
+        val found = findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return null
+        if (found.isFocused) return found
+        return findInTree(
+            found,
+            limit = FOCUS_SEARCH_NODES,
+            children = { node -> (0 until node.childCount).asSequence().map(node::getChild) },
+            matches = { it.isFocused && it.isEditable },
+        ) ?: found
     }
 
     // Logs only the app and the reason, never field contents, and only when they change.
@@ -289,7 +305,7 @@ class DictationService : AccessibilityService(), Bubble.Actions {
             say(R.string.microphone_needed)
             return
         }
-        field = findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        field = focusedNode()
         try {
             recorder.start()
         } catch (error: IllegalStateException) {
@@ -494,6 +510,7 @@ class DictationService : AccessibilityService(), Bubble.Actions {
         private const val NOTICE_HOLD_MS = 2_600L
         private const val REFRESH_FAST_MS = 60L
         private const val REFRESH_DEBOUNCE_MS = 120L
+        private const val FOCUS_SEARCH_NODES = 100
         private const val EVENTS_SCREEN_OFF = 0
         private const val EVENTS_IDLE = AccessibilityEvent.TYPE_WINDOWS_CHANGED
         private const val EVENTS_BUBBLE_SHOWN =
