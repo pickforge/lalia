@@ -27,7 +27,7 @@ The Android app is signed with the Pickforge release key, so Android rejects any
 
 ## Local access
 
-- Lalia reads Right Alt from `/dev/input`, which requires membership in the `input` group. Because that group can read every keystroke, Lalia tracks held keys only to detect Right Alt taps and stores no keystrokes.
+- Lalia reads Right Alt from `/dev/input`, which requires membership in the `input` group. Because that group can read every keystroke, Lalia tracks held keys and mouse buttons only to detect Right Alt taps and stores no keystrokes.
 - Pasted text remains on the Wayland clipboard until something else replaces it. Clipboard managers, such as Omarchy's clipboard history, keep their own copies.
 - The control socket lives in `$XDG_RUNTIME_DIR`, where only your user can open it. Its status stream emits state and timings, never text.
 - The capsule shows the text heard so far while you dictate in both modes. That text stays in the daemon and on your screen, so screen shares and screen recordings capture it.
