@@ -18,7 +18,7 @@ A small capsule floats at the bottom of your screen while you dictate. It animat
 | Shift + Right Alt | Start or stop raw dictation. Pastes the raw transcript and keeps it on your machine. Shows marble-colored bars. |
 | Esc | Discard the active recording. |
 
-Right Alt triggers only when tapped alone, so AltGr characters and Alt shortcuts keep working. Hold Shift with Right Alt to use raw mode.
+Right Alt triggers only when tapped alone, so AltGr characters, Alt shortcuts and dragging with the mouse keep working. Hold Shift with Right Alt to use raw mode.
 
 Esc still passes through to the focused app. It does nothing in Lalia while the capsule is processing.
 
