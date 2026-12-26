@@ -13,6 +13,14 @@ import 'package:pickforge_lalia/pipeline.dart';
 import 'package:pickforge_lalia/settings.dart';
 import 'package:pickforge_lalia/whisper.dart';
 
+/// Waits for a timer-driven change without a fixed delay, which a busy machine can miss. A
+/// change that never comes fails the test through its timeout.
+Future<void> until(bool Function() done) async {
+  while (!done()) {
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+}
+
 /// Answers each call with the next text and records what it was asked.
 class FakeModel implements Transcriber {
   FakeModel(this.texts);
@@ -440,21 +448,19 @@ void main() {
         return model;
       },
       countBigCores: () => 8,
-      restAfter: const Duration(milliseconds: 50),
+      restAfter: const Duration(milliseconds: 500),
     );
     pipeline.begin(63);
     stream(63, tone(1));
     await pipeline.finish(63, tone(0.1));
     // A dictation that begins before the rest time keeps the model.
-    await Future<void>.delayed(const Duration(milliseconds: 20));
     pipeline.begin(64);
-    await Future<void>.delayed(const Duration(milliseconds: 80));
+    await Future<void>.delayed(const Duration(milliseconds: 700));
     expect(disposed, isFalse);
     stream(64, tone(1));
     expect((await pipeline.finish(64, tone(0.1)))['text'], 'Segundo.');
     expect(loads, 1);
-    await Future<void>.delayed(const Duration(milliseconds: 80));
-    expect(disposed, isTrue);
+    await until(() => disposed);
   });
 
   test('audio for another session is ignored', () async {
@@ -908,8 +914,7 @@ void main() {
     await pumpEventQueue();
     expect(liveLoads, 1);
     expect(live.disposed, isFalse);
-    await Future<void>.delayed(const Duration(milliseconds: 80));
-    expect(live.disposed, isTrue);
+    await until(() => live.disposed);
   });
 
   test('cancelling during the first Whisper load still frees the model after restAfter', () async {
@@ -931,9 +936,7 @@ void main() {
     loadGate.complete(_DisposeSpy(['Ok.'], () => whisperDisposed = true));
     await pumpEventQueue();
     expect(whisperDisposed, isFalse);
-    await Future<void>.delayed(const Duration(milliseconds: 80));
-    await pumpEventQueue();
-    expect(whisperDisposed, isTrue);
+    await until(() => whisperDisposed);
   });
 
   test('restNow immediately unloads idle Whisper and streaming models', () async {
