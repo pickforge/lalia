@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use evdev::{Device, EventSummary, KeyCode};
+use evdev::{AttributeSetRef, Device, EventSummary, EventType, KeyCode};
 
 use crate::control::Command;
 
@@ -24,7 +24,7 @@ const HOTPLUG_DEBOUNCE: Duration = Duration::from_millis(50);
 
 /// Turns key events into commands. Right Alt tapped alone toggles dictation with cleanup,
 /// Shift + Right Alt toggles it without cleanup, and Esc cancels. Right Alt used together with
-/// another key (an AltGr character or a shortcut) does nothing.
+/// another key (an AltGr character or a shortcut) or a mouse button does nothing.
 #[derive(Debug, Default)]
 pub struct ChordTracker {
     held: HashSet<(PathBuf, u64, KeyCode)>,
@@ -46,6 +46,9 @@ impl ChordTracker {
         code: KeyCode,
         value: i32,
     ) -> Option<Command> {
+        if is_touch(code) {
+            return None;
+        }
         let key = (device.to_path_buf(), generation, code);
         match value {
             PRESS => {
@@ -122,7 +125,7 @@ impl ChordTracker {
     }
 }
 
-/// Watches keyboards with Right Alt or Shift, including ones plugged in later. Uses Linux
+/// Watches keyboards with Right Alt or Shift, and mice, including ones plugged in later. Uses Linux
 /// inotify on `/dev/input` plus an eventfd waker for reader exits so idle detection costs
 /// zero timer wakeups.
 pub fn spawn(commands: Sender<Command>) {
@@ -180,7 +183,9 @@ fn scan_devices(state: &WatchState, cache: &mut ScanCache) {
         &state.tracker,
         cache,
         |path| match Device::open(path) {
-            Ok(device) if has_right_alt(&device) => OpenOutcome::Watch(device),
+            Ok(device) if device.supported_keys().is_some_and(sees_chords) => {
+                OpenOutcome::Watch(device)
+            }
             Ok(_) => OpenOutcome::Skip,
             Err(err) => {
                 eprintln!("lalia: cannot read {}: {err}", path.display());
@@ -403,21 +408,55 @@ fn event_devices() -> Vec<PathBuf> {
         .collect()
 }
 
-fn has_right_alt(device: &Device) -> bool {
-    device.supported_keys().is_some_and(|keys| {
-        keys.contains(KeyCode::KEY_RIGHTALT)
-            || keys.contains(KeyCode::KEY_LEFTSHIFT)
-            || keys.contains(KeyCode::KEY_RIGHTSHIFT)
-    })
+fn sees_chords(keys: &AttributeSetRef<KeyCode>) -> bool {
+    keys.contains(KeyCode::KEY_RIGHTALT)
+        || keys.contains(KeyCode::KEY_LEFTSHIFT)
+        || keys.contains(KeyCode::KEY_RIGHTSHIFT)
+        || keys.contains(KeyCode::BTN_LEFT)
+}
+
+/// The kernel's third pen button, which `evdev` does not name.
+const BTN_STYLUS3: KeyCode = KeyCode(0x149);
+
+/// A touchpad or pen reports contact as a key. A resting finger is not a pressed button,
+/// but the pen's own buttons, which sit in the same range of codes, are.
+fn is_touch(code: KeyCode) -> bool {
+    (KeyCode::BTN_TOOL_PEN.0..=KeyCode::BTN_TOOL_QUADTAP.0).contains(&code.0)
+        && ![BTN_STYLUS3, KeyCode::BTN_STYLUS, KeyCode::BTN_STYLUS2].contains(&code)
+}
+
+/// Asks the kernel for key events only, so moving a mouse never wakes the reader.
+fn keep_only_keys(device: &Device) {
+    let types = 1u64 << EventType::KEY.0;
+    let mask = libc::input_mask {
+        // Type 0 selects the mask of event types.
+        type_: 0,
+        codes_size: std::mem::size_of_val(&types) as u32,
+        codes_ptr: (&raw const types) as u64,
+    };
+    // SAFETY: EVIOCSMASK reads `mask` and `types`, which outlive the call, on an open device.
+    let result = unsafe {
+        libc::ioctl(
+            device.as_raw_fd(),
+            libc::_IOW::<libc::input_mask>(u32::from(b'E'), 0x93),
+            &raw const mask,
+        )
+    };
+    // Without the mask the reader still works. It only wakes more often.
+    if result < 0 {
+        let err = std::io::Error::last_os_error();
+        eprintln!("lalia: cannot filter input events: {err}");
+    }
 }
 
 fn watch(mut device: Device, path: PathBuf, generation: u64, state: WatchState) {
     thread::spawn(move || {
+        keep_only_keys(&device);
         if let Ok(keys) = device.get_key_state() {
             let map = state.watched.lock().unwrap();
             if is_current(&map, &path, generation) {
                 let mut tracker = state.tracker.lock().unwrap();
-                for key in keys.iter() {
+                for key in keys.iter().filter(|key| !is_touch(*key)) {
                     tracker.held.insert((path.clone(), generation, key));
                 }
             }
@@ -499,6 +538,7 @@ fn finish_reader(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use evdev::AttributeSet;
 
     fn run(events: &[(KeyCode, i32)]) -> Vec<Command> {
         let mut tracker = ChordTracker::default();
@@ -545,6 +585,68 @@ mod tests {
             (KeyCode::KEY_RIGHTALT, RELEASE),
         ]);
         assert!(commands.is_empty());
+    }
+
+    #[test]
+    fn right_alt_with_a_mouse_button_does_nothing() {
+        let mouse = Path::new("mouse");
+        let keyboard = Path::new("keyboard");
+        // The button goes down during the hold, or was already down before it.
+        for button_first in [false, true] {
+            let mut tracker = ChordTracker::default();
+            if button_first {
+                tracker.key(mouse, KeyCode::BTN_LEFT, PRESS);
+            }
+            tracker.key(keyboard, KeyCode::KEY_RIGHTALT, PRESS);
+            if !button_first {
+                tracker.key(mouse, KeyCode::BTN_LEFT, PRESS);
+            }
+            tracker.key(mouse, KeyCode::BTN_LEFT, RELEASE);
+            assert_eq!(tracker.key(keyboard, KeyCode::KEY_RIGHTALT, RELEASE), None);
+            // The next tap alone works again.
+            tracker.key(keyboard, KeyCode::KEY_RIGHTALT, PRESS);
+            assert_eq!(
+                tracker.key(keyboard, KeyCode::KEY_RIGHTALT, RELEASE),
+                Some(Command::Toggle { raw: false })
+            );
+        }
+    }
+
+    #[test]
+    fn a_finger_resting_on_the_touchpad_does_not_block_a_tap() {
+        let mut tracker = ChordTracker::default();
+        let touchpad = Path::new("touchpad");
+        let keyboard = Path::new("keyboard");
+        tracker.key(touchpad, KeyCode::BTN_TOOL_FINGER, PRESS);
+        tracker.key(keyboard, KeyCode::KEY_RIGHTALT, PRESS);
+        tracker.key(touchpad, KeyCode::BTN_TOUCH, PRESS);
+        assert_eq!(
+            tracker.key(keyboard, KeyCode::KEY_RIGHTALT, RELEASE),
+            Some(Command::Toggle { raw: false })
+        );
+    }
+
+    #[test]
+    fn right_alt_with_a_stylus_button_does_nothing() {
+        let pen = Path::new("pen");
+        let keyboard = Path::new("keyboard");
+        for button in [KeyCode::BTN_STYLUS, KeyCode::BTN_STYLUS2, BTN_STYLUS3] {
+            let mut tracker = ChordTracker::default();
+            // The pen near the tablet does not count, but its side button does.
+            tracker.key(pen, KeyCode::BTN_TOOL_PEN, PRESS);
+            tracker.key(keyboard, KeyCode::KEY_RIGHTALT, PRESS);
+            tracker.key(pen, button, PRESS);
+            tracker.key(pen, button, RELEASE);
+            assert_eq!(tracker.key(keyboard, KeyCode::KEY_RIGHTALT, RELEASE), None);
+        }
+    }
+
+    #[test]
+    fn mice_are_watched_and_other_input_devices_are_not() {
+        let keys = |codes: &[KeyCode]| codes.iter().copied().collect::<AttributeSet<KeyCode>>();
+        assert!(sees_chords(&keys(&[KeyCode::KEY_RIGHTALT])));
+        assert!(sees_chords(&keys(&[KeyCode::BTN_LEFT, KeyCode::BTN_RIGHT])));
+        assert!(!sees_chords(&keys(&[KeyCode::KEY_POWER])));
     }
 
     #[test]
