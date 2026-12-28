@@ -1,0 +1,4 @@
+{
+  "platform": "36bb78e9afbe92182a20b5077fa4f297e9b6c76b",
+  "paths": ["src/**", "mobile/lib/**", "mobile/android/app/src/main/**", "omarchy/**"]
+}
