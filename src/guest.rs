@@ -120,8 +120,13 @@ impl<E: Engine> Guests<E> {
             Err(why) => return answer(reader.get_ref(), &why),
         };
         thread::spawn(move || {
-            if let Err(err) = seat.0.serve(reader, bytes) {
-                eprintln!("lalia: sound from another program was not heard: {err:#}");
+            let mut reader = reader;
+            let last = seat.0.serve(&mut reader, bytes);
+            // Before the answer, so a program that asks again at once finds the seat free.
+            drop(seat);
+            match last {
+                Ok(last) => answer(reader.get_ref(), &last),
+                Err(err) => eprintln!("lalia: sound from another program was not heard: {err:#}"),
             }
         });
     }
@@ -139,9 +144,9 @@ impl<E: Engine> Guests<E> {
         Ok(Seat(Arc::clone(self)))
     }
 
-    fn serve(&self, mut reader: BufReader<UnixStream>, bytes: usize) -> Result<()> {
+    fn serve(&self, reader: &mut BufReader<UnixStream>, bytes: usize) -> Result<Answer> {
         answer(reader.get_ref(), &Answer::Ready);
-        let pcm = read_sound(&mut reader, bytes)?;
+        let pcm = read_sound(reader, bytes)?;
         let stream = reader.get_ref();
         stream.set_read_timeout(Some(HEARD_WITHIN))?;
         let started = Instant::now();
@@ -165,8 +170,7 @@ impl<E: Engine> Guests<E> {
                 started.elapsed().as_millis()
             );
         }
-        answer(stream, &last);
-        Ok(())
+        Ok(last)
     }
 
     fn hear(&self, pcm: &[f32]) -> Answer {
@@ -409,6 +413,7 @@ mod tests {
         let heard = state(&mut lab.speak());
         assert_eq!(heard["state"], "heard");
         assert_eq!(heard["text"], "from Pickforge");
+        assert_eq!(state(&mut lab.speak())["state"], "heard");
         assert_eq!(lab.used.recv_timeout(SOON).unwrap(), Command::ModelUsed);
         assert!(lab.guests.engine.forgot.load(Ordering::SeqCst));
         assert!(lab.guests.turn.try_lock().is_ok());
