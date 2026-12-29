@@ -59,6 +59,8 @@ struct Desk {
     taken: bool,
     /// The guest holds the engine, so an abort can only reach its work.
     working: bool,
+    /// Answers not written yet, which a restart would lose. They do not keep the seat.
+    answering: usize,
     /// Why the guest has to stop, as it is told.
     stopped: Option<Answer>,
 }
@@ -98,13 +100,20 @@ impl<E: Engine> Guests<E> {
         Dictating(Arc::clone(&self.desk))
     }
 
-    /// Turns every later guest away, unless one is there now. For a restart.
+    /// Turns every later guest away, unless one is there now or still gets its answer. For a
+    /// restart.
     pub fn close(&self) -> bool {
         let mut desk = lock(&self.desk);
-        if !desk.taken {
+        let empty = !desk.taken && desk.answering == 0;
+        if empty {
             desk.dictating = true;
         }
-        !desk.taken
+        empty
+    }
+
+    fn answering(&self) -> Answering {
+        lock(&self.desk).answering += 1;
+        Answering(Arc::clone(&self.desk))
     }
 
     /// Answers one program on a thread of its own. `size` is what followed `transcribe`.
@@ -120,6 +129,8 @@ impl<E: Engine> Guests<E> {
             Err(why) => return answer(reader.get_ref(), &why),
         };
         thread::spawn(move || {
+            // Dropped last, after the answer was written.
+            let _answering = seat.0.answering();
             let mut reader = reader;
             let last = seat.0.serve(&mut reader, bytes);
             // Before the answer, so a program that asks again at once finds the seat free.
@@ -237,6 +248,14 @@ pub struct Dictating(Arc<Mutex<Desk>>);
 impl Drop for Dictating {
     fn drop(&mut self) {
         lock(&self.0).dictating = false;
+    }
+}
+
+struct Answering(Arc<Mutex<Desk>>);
+
+impl Drop for Answering {
+    fn drop(&mut self) {
+        lock(&self.0).answering -= 1;
     }
 }
 
@@ -466,8 +485,29 @@ mod tests {
         drop(program);
         lab.used.recv_timeout(SOON).unwrap();
         assert!(lab.guests.turn.try_lock().is_ok());
-        assert!(lab.guests.close());
+        // Its thread may still be letting go of the last of it.
+        let until = Instant::now() + SOON;
+        while !lab.guests.close() {
+            assert!(Instant::now() < until);
+            thread::yield_now();
+        }
         assert_eq!(state(&mut lab.ask(2))["state"], "dictating");
+    }
+
+    #[test]
+    fn a_restart_waits_for_an_answer_that_is_not_written_yet() {
+        let lab = lab(true);
+        let answering = lab.guests.answering();
+        // The seat is free for the next one, but the daemon may not leave.
+        assert_eq!(state(&mut lab.speak())["state"], "heard");
+        lab.used.recv_timeout(SOON).unwrap();
+        assert!(!lab.guests.close());
+        drop(answering);
+        let until = Instant::now() + SOON;
+        while !lab.guests.close() {
+            assert!(Instant::now() < until);
+            thread::yield_now();
+        }
     }
 
     #[test]

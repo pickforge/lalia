@@ -299,8 +299,12 @@ impl Waiting {
         }
     }
 
-    fn leave(&self, id: u64) {
-        self.lock().retain(|(waiting, _)| *waiting != id);
+    /// Whether it was still waiting, and not hung up on.
+    fn leave(&self, id: u64) -> bool {
+        let mut streams = self.lock();
+        let before = streams.len();
+        streams.retain(|(waiting, _)| *waiting != id);
+        streams.len() < before
     }
 
     fn lock(&self) -> MutexGuard<'_, VecDeque<(u64, UnixStream)>> {
@@ -327,8 +331,10 @@ fn accept(
         thread::spawn(move || {
             let mut reader = BufReader::new(stream);
             let line = command_line(&mut reader);
-            waiting.leave(id);
-            if let Some(line) = line {
+            let stayed = waiting.leave(id);
+            // The end of the connection ends a line too, but not when it was us who hung up:
+            // that may be half of a longer command.
+            if let Some(line) = line.filter(|line| stayed || line.ends_with('\n')) {
                 handle(reader, line);
             }
         });
@@ -419,15 +425,26 @@ mod tests {
             });
         });
         let started = Instant::now();
+        // The first ones stopped in the middle of `toggle-raw`, and are hung up on.
         let silent: Vec<_> = (0..MAX_WAITING * 2)
-            .map(|_| UnixStream::connect(&path).unwrap())
+            .map(|_| {
+                let mut client = UnixStream::connect(&path).unwrap();
+                client.write_all(b"toggle").unwrap();
+                client
+            })
             .collect();
         writeln!(UnixStream::connect(&path).unwrap(), "toggle").unwrap();
-        // Those that were hung up on give an empty line. The others are still silent.
-        let tapped = lines.iter().find(|line| !line.is_empty());
-        assert_eq!(tapped.unwrap(), "toggle\n");
+        assert_eq!(lines.recv().unwrap(), "toggle\n");
         assert!(started.elapsed() < LINE_WITHIN / 2);
+        // One that closes by itself after its command is an old client, and is served. The
+        // tap took one of the places, and nobody who was hung up on is among them.
         drop(silent);
+        let mut served = 0;
+        while let Ok(line) = lines.recv_timeout(Duration::from_millis(300)) {
+            assert_eq!(line, "toggle");
+            served += 1;
+        }
+        assert_eq!(served, MAX_WAITING - 1);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
