@@ -26,6 +26,23 @@ jobs:
         with:
           args: git --no-banner --redact
 
+  design:
+    name: Design check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # A pull request fails on new drift and on a looser design-system.json. Only the owner merges
+      # the second one, so a push accepts it.
+      - name: Check for design drift
+        run: sh scripts/design-check.sh --base "$BASE" $ACCEPTED
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD' }}
+          ACCEPTED: ${{ github.event_name != 'pull_request' && '--accepted' || '' }}
+
   audit:
     name: Dependency audit
     runs-on: ubuntu-24.04

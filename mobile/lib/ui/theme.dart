@@ -15,6 +15,7 @@ abstract final class Palette {
   static const ember = ForgeColors.ember;
   static const emberWash = ForgeColors.selection;
   static const danger = ForgeColors.ember;
+  static const error = ForgeColors.error;
 }
 
 const mono = 'IBM Plex Mono';
@@ -142,7 +143,7 @@ InputDecorationTheme _input() => InputDecorationTheme(
   ),
   errorBorder: OutlineInputBorder(
     borderRadius: BorderRadius.circular(ForgeRadii.bubble),
-    borderSide: const BorderSide(color: Palette.danger),
+    borderSide: const BorderSide(color: Palette.error),
   ),
   labelStyle: const TextStyle(color: Palette.muted),
   floatingLabelStyle: const TextStyle(color: Palette.marble),

@@ -528,6 +528,7 @@ class _UpdateBanner extends StatelessWidget {
           ),
           UpdateStage.failed => _Banner(
             icon: Icons.error_outline_rounded,
+            iconColor: Palette.error,
             title: 'Update failed',
             subtitle: updater.error ?? 'The update failed.',
             action: 'Retry',
@@ -576,10 +577,12 @@ class _Banner extends StatelessWidget {
     required this.subtitle,
     required this.action,
     required this.onPressed,
+    this.iconColor = Palette.ember,
     this.progress,
   });
 
   final IconData icon;
+  final Color iconColor;
   final String title;
   final String subtitle;
   final String action;
@@ -603,7 +606,7 @@ class _Banner extends StatelessWidget {
           child: Row(
             children: [
               if (progress == null)
-                Icon(icon, color: Palette.ember)
+                Icon(icon, color: iconColor)
               else
                 ExcludeSemantics(child: ForgeProgressRing(value: progress!)),
               const SizedBox(width: 14),

@@ -299,7 +299,7 @@ class _ResultCard extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
-                  color: result.error ? Palette.danger : Palette.text,
+                  color: result.error ? Palette.error : Palette.text,
                 ),
               ),
               const SizedBox(height: 4),

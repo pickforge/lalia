@@ -227,7 +227,7 @@ class _ModelDownloadState extends State<ModelDownload> {
           child: Text(
             error ?? (progress == null ? label : downloadStatus(progress, model.bytes)),
             style: ForgeTheme.stateLabel.copyWith(
-              color: error == null ? ForgeColors.muted : ForgeColors.ember,
+              color: error == null ? ForgeColors.muted : ForgeColors.error,
             ),
           ),
         ),
