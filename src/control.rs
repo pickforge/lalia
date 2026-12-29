@@ -10,7 +10,9 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 
+use crate::guest::Guests;
 use crate::status::Hub;
+use crate::transcribe::Transcriber;
 use crate::update::Updater;
 
 /// Socket lines that are not commands for the recorder.
@@ -20,6 +22,8 @@ const DICTIONARY_CHANGED: &str = "dictionary-changed";
 const SUGGESTIONS_CHANGED: &str = "suggestions-changed";
 const UPDATE: &str = "update";
 const RESTART_IF_REPLACED: &str = "restart-if-replaced";
+/// Followed by a size in bytes. See `guest`.
+const TRANSCRIBE: &str = "transcribe ";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
@@ -32,6 +36,9 @@ pub enum Command {
     /// Wakes the recorder after an update, so it restarts the daemon once idle. Only the
     /// updater inside the daemon sends it; the socket never accepts it.
     Restart,
+    /// Another program had speech heard, so the model may be loaded. The socket never accepts
+    /// it either.
+    ModelUsed,
 }
 
 impl Command {
@@ -41,6 +48,7 @@ impl Command {
             Self::Toggle { raw: true } => "toggle-raw",
             Self::Cancel => "cancel",
             Self::Restart => "restart",
+            Self::ModelUsed => "model-used",
         }
     }
 
@@ -168,7 +176,12 @@ pub fn watch(once: bool) -> Result<()> {
 
 /// Binds the control socket and forwards each command it receives. Fails when another
 /// daemon already owns the socket.
-pub fn listen(commands: Sender<Command>, hub: Arc<Hub>, updater: Arc<Updater>) -> Result<File> {
+pub fn listen(
+    commands: Sender<Command>,
+    hub: Arc<Hub>,
+    updater: Arc<Updater>,
+    guests: Arc<Guests<Transcriber>>,
+) -> Result<File> {
     if let Some(legacy) = legacy_socket_path()
         && UnixStream::connect(&legacy).is_ok()
     {
@@ -177,7 +190,7 @@ pub fn listen(commands: Sender<Command>, hub: Arc<Hub>, updater: Arc<Updater>) -
     let path = socket_path()?;
     let (listener, lock) = bind(&path)?;
     thread::spawn(move || {
-        serve(listener, commands, hub, updater);
+        serve(listener, commands, hub, updater, guests);
     });
     Ok(lock)
 }
@@ -200,14 +213,26 @@ fn bind(path: &Path) -> Result<(UnixListener, File)> {
     Ok((listener, lock))
 }
 
-fn serve(listener: UnixListener, commands: Sender<Command>, hub: Arc<Hub>, updater: Arc<Updater>) {
+fn serve(
+    listener: UnixListener,
+    commands: Sender<Command>,
+    hub: Arc<Hub>,
+    updater: Arc<Updater>,
+    guests: Arc<Guests<Transcriber>>,
+) {
     for stream in listener.incoming().flatten() {
         // A client that never finishes its line must not block the others.
         let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
         let mut line = String::new();
-        if BufReader::new(&stream).read_line(&mut line).is_err() {
+        let mut reader = BufReader::new(stream);
+        if reader.read_line(&mut line).is_err() {
             continue;
         }
+        if let Some(size) = line.strip_prefix(TRANSCRIBE) {
+            guests.receive(reader, size);
+            continue;
+        }
+        let stream = reader.into_inner();
         match line.trim() {
             WATCH => hub.watch(stream),
             HISTORY_CHANGED => hub.history_changed(),
@@ -266,5 +291,6 @@ mod tests {
         );
         assert_eq!(Command::parse("quit"), None);
         assert_eq!(Command::parse(Command::Restart.as_line()), None);
+        assert_eq!(Command::parse(Command::ModelUsed.as_line()), None);
     }
 }

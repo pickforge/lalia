@@ -4,6 +4,7 @@ mod cleanup;
 mod config;
 mod control;
 mod dictionary;
+mod guest;
 mod history;
 mod hotkey;
 mod live;
@@ -33,6 +34,7 @@ use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use crate::config::Config;
 use crate::control::Command;
 use crate::dictionary::{Dictionary, Entry};
+use crate::guest::Guests;
 use crate::pipeline::Controller;
 use crate::status::Hub;
 use crate::transcribe::Transcriber;
@@ -273,9 +275,21 @@ fn daemon() -> Result<()> {
         commands.clone(),
         Arc::clone(&restart),
     ));
-    let _instance_lock = control::listen(commands.clone(), Arc::clone(&hub), Arc::clone(&updater))?;
-    update::complete_legacy_migration();
     let transcriber = Arc::new(Transcriber::new(&config)?);
+    let turn = Arc::default();
+    let guests = Arc::new(Guests::new(
+        Arc::clone(&transcriber),
+        Arc::clone(&turn),
+        pipeline::dictionary,
+        commands.clone(),
+    ));
+    let _instance_lock = control::listen(
+        commands.clone(),
+        Arc::clone(&hub),
+        Arc::clone(&updater),
+        Arc::clone(&guests),
+    )?;
+    update::complete_legacy_migration();
     hotkey::spawn(commands);
     if update::checks_enabled(&config) {
         updater.spawn_checks();
@@ -285,7 +299,8 @@ fn daemon() -> Result<()> {
     let controller = Controller {
         config,
         transcriber,
-        turn: Arc::default(),
+        turn,
+        guests,
         ui,
         level: level.clone(),
         hub,

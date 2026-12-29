@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, TryLockError};
 use std::time::{Duration, Instant};
 
 use crate::audio::{self, Level, Recorder, SAMPLE_RATE};
@@ -8,6 +8,7 @@ use crate::cleanup;
 use crate::config::{self, Config};
 use crate::control::Command;
 use crate::dictionary::Dictionary;
+use crate::guest::{Dictating, Guests};
 use crate::history::{self, Item, Mode};
 use crate::live::{self, Assembly, Session};
 use crate::output;
@@ -43,6 +44,8 @@ struct Recording {
     lock: LockMonitor,
     raw: bool,
     started: Instant,
+    /// Last, so another program gets the engine only after everything above let go.
+    dictating: Dictating,
 }
 
 /// What one dictation produced, for the capsule and the status hub.
@@ -67,6 +70,8 @@ pub struct Controller {
     pub transcriber: Arc<Transcriber>,
     /// Held by the worker of one recording at a time, until the transcriber forgot it.
     pub turn: Arc<Mutex<()>>,
+    /// Other programs that use the transcriber while no dictation runs.
+    pub guests: Arc<Guests<Transcriber>>,
     pub ui: async_channel::Sender<UiEvent>,
     pub level: Level,
     pub hub: Arc<Hub>,
@@ -89,19 +94,15 @@ impl Controller {
         loop {
             // Recording, transcription, cleanup, and paste all happen while `active` is set
             // or inside `finish`, so this point is idle.
-            if active.is_none() && self.restart_due(finished_at) {
+            if active.is_none() && self.restart_due(finished_at) && self.guests.close() {
                 update::restart_now();
             }
             if active.is_none()
                 && model_loaded
                 && idle_unload.is_some_and(|after| last_activity.elapsed() >= after)
             {
-                let _turn = self
-                    .turn
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                self.transcriber.unload();
-                model_loaded = false;
+                model_loaded = !self.unload();
+                last_activity = Instant::now();
             }
             let unload_in = (active.is_none() && model_loaded)
                 .then(|| idle_unload.map(|after| after.saturating_sub(last_activity.elapsed())))
@@ -137,8 +138,25 @@ impl Controller {
                 (Command::Cancel, None) => {}
                 // Only wakes the loop, which restarts at the top once idle.
                 (Command::Restart, current) => active = current,
+                (Command::ModelUsed, current) => {
+                    active = current;
+                    model_loaded = true;
+                    last_activity = Instant::now();
+                }
             }
         }
+    }
+
+    /// Unloads the model unless another program has speech heard right now. Waiting for that
+    /// here would hold up a tap.
+    fn unload(&self) -> bool {
+        let _turn = match self.turn.try_lock() {
+            Ok(turn) => turn,
+            Err(TryLockError::Poisoned(err)) => err.into_inner(),
+            Err(TryLockError::WouldBlock) => return false,
+        };
+        self.transcriber.unload();
+        true
     }
 
     /// A review sends text to the API, so the restart waits for it too. The restart also
@@ -190,6 +208,7 @@ impl Controller {
     }
 
     fn start(&self, raw: bool) -> Option<Recording> {
+        let dictating = self.guests.dictate();
         let lock = LockMonitor::start(session_locked);
         match Recorder::start(self.level.clone(), self.config.max_recording_secs) {
             Ok(recorder) => {
@@ -198,10 +217,7 @@ impl Controller {
                 if !raw && config::api_key().is_some() {
                     self.client.warm_up();
                 }
-                let dictionary = Dictionary::load().unwrap_or_else(|err| {
-                    eprintln!("lalia: {err:#}");
-                    Dictionary::default()
-                });
+                let dictionary = dictionary();
                 let captured = recorder.captured();
                 let ui = self.ui.clone();
                 let corrections = dictionary.clone();
@@ -221,6 +237,7 @@ impl Controller {
                     lock,
                     raw,
                     started: Instant::now(),
+                    dictating,
                 })
             }
             Err(err) => {
@@ -239,6 +256,8 @@ impl Controller {
             dictionary,
             lock,
             raw,
+            // Until the text is pasted.
+            dictating: _dictating,
             ..
         } = recording;
         // First, so the worker starts no preview that the last transcription would wait for.
@@ -410,6 +429,14 @@ impl Controller {
     fn show(&self, event: UiEvent) {
         let _ = self.ui.send_blocking(event);
     }
+}
+
+/// The dictionary as it is now, or an empty one, since a broken file must not end a dictation.
+pub fn dictionary() -> Dictionary {
+    Dictionary::load().unwrap_or_else(|err| {
+        eprintln!("lalia: {err:#}");
+        Dictionary::default()
+    })
 }
 
 /// The transcript of a stopped recording, before the dictionary and cleanup.

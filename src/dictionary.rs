@@ -85,7 +85,7 @@ impl Dictionary {
     }
 
     /// Lines that do not parse are skipped, so a typo never stops dictation.
-    fn parse(text: &str) -> Self {
+    pub fn parse(text: &str) -> Self {
         let entries = text.lines().filter_map(Entry::parse).collect();
         Self { entries }
     }
