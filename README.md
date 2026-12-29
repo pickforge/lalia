@@ -168,6 +168,19 @@ lalia update [--check]        # check for or install a new signed release and re
 lalia uninstall [--dry-run | --yes]  # preview or confirm removal and keep user data
 ```
 
+### Transcribing from another program
+
+A program running as you can send speech to the daemon and get the text back, which skips loading the model again while it is still in memory. Connect to `$XDG_RUNTIME_DIR/lalia.sock` and exchange lines:
+
+```text
+> transcribe 352000                    the size in bytes, up to 20 minutes of sound
+< {"state":"ready"}
+> ...                                  16 kHz mono 16-bit little-endian samples, no WAV header
+< {"state":"heard","text":"..."}
+```
+
+Instead of `ready`, Lalia answers `dictating` while you dictate, `busy` while it serves another program, or `refused` for a wrong size. Your dictation always comes first: when it starts after `ready`, the request ends with `interrupted` and no text, and you can ask again later. `failed` means the transcription broke. Closing the connection cancels the request. Older versions close the connection without an answer.
+
 Use `toggle` and `cancel` to bind other shortcuts in your compositor. View logs in the journal with `journalctl --user -u lalia`.
 
 ## Privacy
@@ -175,6 +188,8 @@ Use `toggle` and `cancel` to bind other shortcuts in your compositor. View logs 
 Audio never leaves your machine. With Right Alt, Lalia sends the transcript text and your dictionary to the Anthropic API for cleanup, and sends them again later for the misheard-word review. With Shift + Right Alt on either tap, transcript text never leaves your machine. In AI mode, Lalia opens the HTTPS connection to Anthropic when recording starts, before any text exists.
 
 Release builds request the latest release manifest from GitHub at startup, every hour, and when you run `lalia update --check`. Updates download only when you ask for one. GitHub sees your IP address and Lalia version, and nothing else. Turn automatic checks off with `update_check = false` or `LALIA_NO_UPDATE_CHECK=1`.
+
+Speech that another program sends through the control socket is transcribed on your machine with your dictionary, and the text goes back to that program only. It never reaches Anthropic, and Lalia saves neither the audio nor the text.
 
 Recent dictations stay in `~/.local/share/pickscribe/history.jsonl`, readable only by you. Set `history_limit = 0` to keep none. Clipboard managers, such as Omarchy's clipboard history, keep their own copies of pasted text. See [SECURITY.md](SECURITY.md).
 

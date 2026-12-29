@@ -7,6 +7,7 @@ Pickforge Lalia (formerly PickScribe) is a Linux dictation daemon with an Androi
 | Data | Leaves the machine? | When |
 | --- | --- | --- |
 | Microphone audio | Never | Transcribed locally. The microphone opens only while a recording runs. |
+| Audio and text of a socket request | Never | A program running as you can ask for a transcription. The text goes back to that program only, with no cleanup, review, or history. |
 | Transcript text | Only after Right Alt (cleanup mode) | Sent to the Anthropic Messages API for cleanup. Shift + Right Alt on either tap never sends it. |
 | Dictionary | Only after Right Alt (cleanup mode) | Terms and corrections travel with the transcript to guide cleanup. |
 | AI dictations (review) | Every `review_every` AI dictations | Sent again with words Whisper was unsure about to catch misheard terms. Raw dictations are never reviewed. Set `review_every = 0` to disable reviews. |
@@ -29,7 +30,8 @@ The Android app is signed with the Pickforge release key, so Android rejects any
 
 - Lalia reads Right Alt from `/dev/input`, which requires membership in the `input` group. Because that group can read every keystroke, Lalia tracks held keys and mouse buttons only to detect Right Alt taps and stores no keystrokes.
 - Pasted text remains on the Wayland clipboard until something else replaces it. Clipboard managers, such as Omarchy's clipboard history, keep their own copies.
-- The control socket lives in `$XDG_RUNTIME_DIR`, where only your user can open it. Its status stream emits state and timings, never text.
+- The control socket lives in `$XDG_RUNTIME_DIR` with mode 600, and Lalia hangs up on programs of any other user. Its status stream emits state and timings, never text.
+- Through that socket, any program running as you can have speech transcribed (`transcribe`). It sends the audio itself: this command cannot open the microphone or read your dictations. Lalia holds the audio and text in memory until it answers or the program leaves, and writes neither to disk nor to the log. A request holds at most 20 minutes of audio, runs alone, ends after four minutes, and stops when you dictate.
 - The capsule shows the text heard so far while you dictate in both modes. That text stays in the daemon and on your screen, so screen shares and screen recordings capture it.
 - `lalia mcp` (and legacy `pickscribe mcp`) lets registered AI agents read and edit your dictionary. It cannot read history or record audio.
 - Keep `~/.config/pickscribe/env` at mode `600`. Use a dedicated Anthropic API key with a spend limit.
