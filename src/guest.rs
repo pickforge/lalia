@@ -321,8 +321,10 @@ fn read_sound(reader: &mut BufReader<UnixStream>, bytes: usize) -> Result<Vec<f3
         }
     }
     Ok(sound
-        .chunks_exact(2)
-        .map(|sample| f32::from(i16::from_le_bytes([sample[0], sample[1]])) / 32_768.0)
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|sample| f32::from(i16::from_le_bytes(*sample)) / 32_768.0)
         .collect())
 }
 
