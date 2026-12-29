@@ -30,7 +30,7 @@ The Android app is signed with the Pickforge release key, so Android rejects any
 
 - Lalia reads Right Alt from `/dev/input`, which requires membership in the `input` group. Because that group can read every keystroke, Lalia tracks held keys and mouse buttons only to detect Right Alt taps and stores no keystrokes.
 - Pasted text remains on the Wayland clipboard until something else replaces it. Clipboard managers, such as Omarchy's clipboard history, keep their own copies.
-- The control socket lives in `$XDG_RUNTIME_DIR`, where only your user can open it. Its status stream emits state and timings, never text.
+- The control socket lives in `$XDG_RUNTIME_DIR` with mode 600, and Lalia hangs up on programs of any other user. Its status stream emits state and timings, never text.
 - Through that socket, any program running as you can have speech transcribed (`transcribe`). It sends the audio itself: this command cannot open the microphone or read your dictations. Lalia holds the audio and text in memory until it answers or the program leaves, and writes neither to disk nor to the log. A request holds at most 20 minutes of audio, runs alone, ends after four minutes, and stops when you dictate.
 - The capsule shows the text heard so far while you dictate in both modes. That text stays in the daemon and on your screen, so screen shares and screen recordings capture it.
 - `lalia mcp` (and legacy `pickscribe mcp`) lets registered AI agents read and edit your dictionary. It cannot read history or record audio.

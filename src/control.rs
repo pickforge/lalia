@@ -1,12 +1,14 @@
+use std::fs::Permissions;
 use std::fs::{File, OpenOptions};
-use std::io::{BufRead, BufReader, Write};
-use std::os::unix::fs::OpenOptionsExt;
+use std::io::{BufRead, BufReader, ErrorKind, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 
@@ -24,6 +26,10 @@ const UPDATE: &str = "update";
 const RESTART_IF_REPLACED: &str = "restart-if-replaced";
 /// Followed by a size in bytes. See `guest`.
 const TRANSCRIBE: &str = "transcribe ";
+
+/// No command is longer, and all of its line must arrive within this.
+const LINE_BYTES: usize = 64;
+const LINE_WITHIN: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
@@ -208,9 +214,67 @@ fn bind(path: &Path) -> Result<(UnixListener, File)> {
         bail!("Lalia is already running");
     }
     let _ = std::fs::remove_file(path);
-    let listener =
-        UnixListener::bind(path).with_context(|| format!("cannot bind {}", path.display()))?;
+    // Closed to other users from its first moment, wherever the runtime directory is.
+    // SAFETY: `umask` only swaps a number of this process.
+    let before = unsafe { libc::umask(0o077) };
+    let bound = UnixListener::bind(path);
+    // SAFETY: as above.
+    unsafe { libc::umask(before) };
+    let listener = bound.with_context(|| format!("cannot bind {}", path.display()))?;
+    std::fs::set_permissions(path, Permissions::from_mode(0o600))?;
     Ok((listener, lock))
+}
+
+/// Whether the program at the other end runs as this user.
+fn same_user(stream: &UnixStream) -> bool {
+    let mut peer = libc::ucred {
+        pid: 0,
+        uid: 0,
+        gid: 0,
+    };
+    let mut size = size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: the descriptor is open, and `peer` and `size` describe a buffer of that size.
+    let done = unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&raw mut peer).cast(),
+            &raw mut size,
+        )
+    };
+    // SAFETY: `geteuid` always succeeds.
+    done == 0 && peer.uid == unsafe { libc::geteuid() }
+}
+
+/// The line a client begins with. One that is too long or takes too long gets no more time,
+/// because the next client may be a tap. What follows the line stays in `reader`.
+fn command_line(reader: &mut BufReader<UnixStream>) -> Option<String> {
+    let until = Instant::now() + LINE_WITHIN;
+    let mut line = Vec::new();
+    loop {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return None;
+        }
+        reader.get_ref().set_read_timeout(Some(left)).ok()?;
+        let fresh = match reader.fill_buf() {
+            Ok(fresh) => fresh,
+            Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+            Err(_) => return None,
+        };
+        let end = fresh.iter().position(|byte| *byte == b'\n');
+        let used = end.map_or(fresh.len(), |at| at + 1);
+        let over = end.is_some() || fresh.is_empty();
+        if line.len() + used > LINE_BYTES {
+            return None;
+        }
+        line.extend_from_slice(&fresh[..used]);
+        reader.consume(used);
+        if over {
+            return String::from_utf8(line).ok();
+        }
+    }
 }
 
 fn serve(
@@ -221,13 +285,13 @@ fn serve(
     guests: Arc<Guests<Transcriber>>,
 ) {
     for stream in listener.incoming().flatten() {
-        // A client that never finishes its line must not block the others.
-        let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
-        let mut line = String::new();
-        let mut reader = BufReader::new(stream);
-        if reader.read_line(&mut line).is_err() {
+        if !same_user(&stream) {
             continue;
         }
+        let mut reader = BufReader::new(stream);
+        let Some(line) = command_line(&mut reader) else {
+            continue;
+        };
         if let Some(size) = line.strip_prefix(TRANSCRIBE) {
             guests.receive(reader, size);
             continue;
@@ -268,12 +332,47 @@ mod tests {
         let (listener, lock) = bind(&path).unwrap();
         assert!(bind(&path).is_err());
         assert!(UnixStream::connect(&path).is_ok());
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
         drop(listener);
         drop(lock);
         let (listener, lock) = bind(&path).unwrap();
         drop(listener);
         drop(lock);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_line_that_drips_or_never_ends_does_not_hold_the_others_up() {
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        assert!(same_user(&ours));
+        let drip = thread::spawn(move || {
+            while theirs.write_all(b"t").is_ok() {
+                thread::sleep(Duration::from_millis(100));
+            }
+        });
+        let started = Instant::now();
+        assert_eq!(command_line(&mut BufReader::new(ours)), None);
+        assert!(started.elapsed() < LINE_WITHIN * 2);
+        drip.join().unwrap();
+
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        theirs.write_all(&[b't'; LINE_BYTES + 1]).unwrap();
+        assert_eq!(command_line(&mut BufReader::new(ours)), None);
+    }
+
+    #[test]
+    fn what_follows_the_line_is_kept() {
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        theirs.write_all(b"transcribe 4\nabcd").unwrap();
+        let mut reader = BufReader::new(ours);
+        assert_eq!(command_line(&mut reader).unwrap(), "transcribe 4\n");
+        assert_eq!(reader.fill_buf().unwrap(), b"abcd");
+        // A line that ends with the connection counts, as from `printf toggle | nc -U`.
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        theirs.write_all(b"toggle").unwrap();
+        drop(theirs);
+        assert_eq!(command_line(&mut BufReader::new(ours)).unwrap(), "toggle");
     }
 
     #[test]

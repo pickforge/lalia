@@ -4,8 +4,9 @@
 //! asked: not to history, the log, the status stream, the clipboard, or any network.
 //!
 //! The program sends `transcribe BYTES`, waits for `{"state":"ready"}`, and then sends that
-//! many bytes of 16 kHz mono 16-bit sound. The last line is `heard` with the text, `busy` when
-//! a dictation came first, or `failed`. Hanging up cancels the work.
+//! many bytes of 16 kHz mono 16-bit sound. The last line is `heard` with the text,
+//! `interrupted` when a dictation began meanwhile, or `failed`. Instead of `ready` it may get
+//! `dictating`, `busy` or `refused`, and then nothing was heard. Hanging up cancels the work.
 
 use std::io::{BufReader, ErrorKind, Read, Write};
 use std::net::Shutdown;
@@ -37,8 +38,12 @@ const TURN_POLL: Duration = Duration::from_millis(10);
 #[serde(tag = "state", rename_all = "lowercase")]
 enum Answer {
     Ready,
-    /// A dictation or another guest comes first. Nothing was heard.
+    /// A dictation runs, so nothing of this was heard.
+    Dictating,
+    /// The same for another guest.
     Busy,
+    /// A dictation began after `Ready`. No words come from this request.
+    Interrupted,
     /// No sound, half a sample, or more than `MAX_BYTES`.
     Refused,
     Heard {
@@ -89,7 +94,7 @@ impl<E: Engine> Guests<E> {
     pub fn dictate(&self) -> Dictating {
         let mut desk = lock(&self.desk);
         desk.dictating = true;
-        self.stop(&mut desk, Answer::Busy);
+        self.stop(&mut desk, Answer::Interrupted);
         Dictating(Arc::clone(&self.desk))
     }
 
@@ -110,9 +115,9 @@ impl<E: Engine> Guests<E> {
             answer(reader.get_ref(), &Answer::Refused);
             return;
         };
-        let Some(seat) = self.sit() else {
-            answer(reader.get_ref(), &Answer::Busy);
-            return;
+        let seat = match self.sit() {
+            Ok(seat) => seat,
+            Err(why) => return answer(reader.get_ref(), &why),
         };
         thread::spawn(move || {
             if let Err(err) = seat.0.serve(reader, bytes) {
@@ -121,14 +126,17 @@ impl<E: Engine> Guests<E> {
         });
     }
 
-    fn sit(self: &Arc<Self>) -> Option<Seat<E>> {
+    fn sit(self: &Arc<Self>) -> Result<Seat<E>, Answer> {
         let mut desk = lock(&self.desk);
-        if desk.dictating || desk.taken {
-            return None;
+        if desk.dictating {
+            return Err(Answer::Dictating);
+        }
+        if desk.taken {
+            return Err(Answer::Busy);
         }
         desk.taken = true;
         desk.stopped = None;
-        Some(Seat(Arc::clone(self)))
+        Ok(Seat(Arc::clone(self)))
     }
 
     fn serve(&self, mut reader: BufReader<UnixStream>, bytes: usize) -> Result<()> {
@@ -143,7 +151,9 @@ impl<E: Engine> Guests<E> {
             scope.spawn(|| {
                 // Nothing more is expected, so this returns when the program left, when the
                 // time is over, or when the work is done and there is nothing to stop.
-                let _ = (&*stream).read(&mut [0]);
+                while let Err(err) = (&*stream).read(&mut [0])
+                    && err.kind() == ErrorKind::Interrupted
+                {}
                 self.stop(&mut lock(&self.desk), Answer::Failed);
             });
             self.hear(&pcm)
@@ -270,17 +280,19 @@ fn answer(mut stream: &UnixStream, answer: &Answer) {
 
 fn read_sound(reader: &mut BufReader<UnixStream>, bytes: usize) -> Result<Vec<f32>> {
     let until = Instant::now() + SOUND_WITHIN;
-    let mut sound = vec![0; bytes];
-    let mut have = 0;
-    while have < bytes {
+    // Grows with what arrives, not with what was promised.
+    let mut sound = Vec::new();
+    let mut piece = [0; 16 * 1024];
+    while sound.len() < bytes {
         let left = until.saturating_duration_since(Instant::now());
         if left.is_zero() {
             bail!("it did not arrive in time");
         }
         reader.get_ref().set_read_timeout(Some(left))?;
-        match reader.read(&mut sound[have..]) {
+        let wanted = piece.len().min(bytes - sound.len());
+        match reader.read(&mut piece[..wanted]) {
             Ok(0) => bail!("the program left"),
-            Ok(read) => have += read,
+            Ok(read) => sound.extend_from_slice(&piece[..read]),
             Err(err) if err.kind() == ErrorKind::Interrupted => {}
             Err(err) => return Err(err.into()),
         }
@@ -409,8 +421,8 @@ mod tests {
         lab.entered.recv_timeout(SOON).unwrap();
         let dictating = lab.guests.dictate();
         // Another one is turned away, and the engine is free for the recording.
-        assert_eq!(state(&mut lab.ask(2))["state"], "busy");
-        assert_eq!(state(&mut program)["state"], "busy");
+        assert_eq!(state(&mut lab.ask(2))["state"], "dictating");
+        assert_eq!(state(&mut program)["state"], "interrupted");
         lab.guests.engine.quick.store(true, Ordering::SeqCst);
         let audio = recording(&[(1.0, false), (2.0, true), (0.5, false)]);
         let worker = Worker::start(
@@ -444,12 +456,13 @@ mod tests {
         let lab = lab(false);
         let program = lab.speak();
         lab.entered.recv_timeout(SOON).unwrap();
+        assert_eq!(state(&mut lab.ask(2))["state"], "busy");
         assert!(!lab.guests.close());
         drop(program);
         lab.used.recv_timeout(SOON).unwrap();
         assert!(lab.guests.turn.try_lock().is_ok());
         assert!(lab.guests.close());
-        assert_eq!(state(&mut lab.ask(2))["state"], "busy");
+        assert_eq!(state(&mut lab.ask(2))["state"], "dictating");
     }
 
     #[test]

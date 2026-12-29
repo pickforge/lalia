@@ -179,7 +179,7 @@ A program running as you can send speech to the daemon and get the text back, wh
 < {"state":"heard","text":"..."}
 ```
 
-Lalia answers `busy` instead when you are dictating or another program is being served, `refused` for a wrong size, and `failed` when the transcription broke. Your dictation always comes first: it stops the request, which then ends with `busy`. Closing the connection cancels the request. Older versions close the connection without an answer.
+Instead of `ready`, Lalia answers `dictating` while you dictate, `busy` while it serves another program, or `refused` for a wrong size. Your dictation always comes first: when it starts after `ready`, the request ends with `interrupted` and no text, and you can ask again later. `failed` means the transcription broke. Closing the connection cancels the request. Older versions close the connection without an answer.
 
 Use `toggle` and `cancel` to bind other shortcuts in your compositor. View logs in the journal with `journalctl --user -u lalia`.
 
