@@ -132,9 +132,13 @@ fn read_response(response: reqwest::blocking::Response) -> Result<String> {
         .and_then(|id| id.to_str().ok())
         .filter(|id| is_request_id(id))
         .map(str::to_string);
-    let body = response.text()?;
+    // A body read error can include the final URL after a redirect.
+    let body = response.text();
     if !status.is_success() {
-        let details: Vec<String> = api_error_type(&body)
+        let details: Vec<String> = body
+            .as_deref()
+            .ok()
+            .and_then(api_error_type)
             .into_iter()
             .chain(request_id)
             .collect();
@@ -143,6 +147,7 @@ fn read_response(response: reqwest::blocking::Response) -> Result<String> {
         }
         bail!("Anthropic API returned {status} ({})", details.join(", "));
     }
+    let body = body.map_err(|_| anyhow!("cannot read Anthropic API response ({status})"))?;
     parse_response(&body).context(UnusableReply)
 }
 
@@ -220,21 +225,31 @@ fn parse_response(body: &str) -> Result<String> {
     Ok(text.trim().to_string())
 }
 
-/// Errors reach the daemon log, which must never hold dictated text. The API or a proxy can
-/// repeat the request in the message or the body, so only a well-formed error type is kept.
+/// A proxy can echo dictated words even in a plausible-looking error type.
+/// Only log names from https://platform.claude.com/docs/en/api/errors.
 fn api_error_type(body: &str) -> Option<String> {
+    const TYPES: &[&str] = &[
+        "invalid_request_error",
+        "authentication_error",
+        "billing_error",
+        "permission_error",
+        "not_found_error",
+        "conflict_error",
+        "request_too_large",
+        "rate_limit_error",
+        "api_error",
+        "timeout_error",
+        "overloaded_error",
+    ];
     let body: Value = serde_json::from_str(body).ok()?;
     let kind = body["error"]["type"].as_str()?;
-    let well_formed =
-        kind.ends_with("_error") && kind.chars().all(|c| c.is_ascii_lowercase() || c == '_');
-    well_formed.then(|| kind.to_string())
+    TYPES.contains(&kind).then(|| kind.to_string())
 }
 
-/// A proxy can put anything in the header, so only a short id without spaces or punctuation is kept.
+/// Accept only the shape in the API examples. Omit unfamiliar formats from logs.
 fn is_request_id(id: &str) -> bool {
-    id.strip_prefix("req_").is_some_and(|rest| {
-        (1..=64).contains(&rest.len()) && rest.chars().all(|c| c.is_ascii_alphanumeric())
-    })
+    id.strip_prefix("req_01")
+        .is_some_and(|rest| rest.len() == 22 && rest.bytes().all(|b| b.is_ascii_alphanumeric()))
 }
 
 #[cfg(test)]
@@ -243,12 +258,19 @@ mod tests {
     use crate::dictionary::Entry;
 
     fn response(status: &str, body: &str) -> reqwest::blocking::Response {
+        response_with_length(status, body, body.len())
+    }
+
+    fn response_with_length(
+        status: &str,
+        body: &str,
+        length: usize,
+    ) -> reqwest::blocking::Response {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
+        let url = format!("http://{}/pineapple", listener.local_addr().unwrap());
         let reply = format!(
-            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            body.len()
+            "HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}",
         );
         let worker = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
@@ -367,6 +389,10 @@ mod tests {
                 "400 Bad Request",
                 format!(r#"{{"error":{{"type":"{said}","message":"{said}"}}}}"#),
             ),
+            (
+                "400 Bad Request\r\nrequest-id: req_pineapple",
+                r#"{"error":{"type":"pineapple_error"}}"#.to_string(),
+            ),
             ("502 Bad Gateway", format!("<html>{said}</html>")),
             ("200 OK", format!(r#"{{"content":"{said}"}}"#)),
             (
@@ -378,16 +404,30 @@ mod tests {
             // The daemon logs the whole error chain.
             let line = format!("{error:#}");
             assert!(!line.contains(said), "{line}");
+            assert!(!line.contains("pineapple"), "{line}");
         }
     }
 
     #[test]
-    fn only_short_alphanumeric_request_ids_are_logged() {
+    fn interrupted_responses_do_not_log_the_final_url() {
+        for status in ["200 OK", "400 Bad Request"] {
+            let error = read_response(response_with_length(status, "partial", 100)).unwrap_err();
+            let line = format!("{error:#}");
+            assert!(!line.contains("pineapple"), "{line}");
+            assert!(line.contains(status), "{line}");
+        }
+    }
+
+    #[test]
+    fn only_recognized_request_ids_are_logged() {
         for id in [
             "req_",
+            "req_011CSHoEeqs5C35K2UUqR7F",
+            "req_991CSHoEeqs5C35K2UUqR7Fy",
+            "req_011CSHoEeqs5C35K2UUqR7F!",
             "req_meet-Ana",
             "req_é",
-            &format!("req_{}", "a".repeat(65)),
+            "req_011CSHoEeqs5C35K2UUqR7Fyy",
         ] {
             assert!(!is_request_id(id), "{id}");
         }
@@ -396,6 +436,10 @@ mod tests {
 
     #[test]
     fn api_errors_show_the_status_type_and_request_id() {
+        assert_eq!(
+            api_error_type(r#"{"error":{"type":"request_too_large"}}"#).as_deref(),
+            Some("request_too_large")
+        );
         let error = read_response(response(
             "401 Unauthorized\r\nrequest-id: req_011CSHoEeqs5C35K2UUqR7Fy",
             r#"{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}"#,
