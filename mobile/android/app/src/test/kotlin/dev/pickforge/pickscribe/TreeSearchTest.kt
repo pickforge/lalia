@@ -23,6 +23,19 @@ class TreeSearchTest {
     }
 
     @Test
+    fun aFieldOutsideTheStaleContainerUsesOnlyTheRemainingBudget() {
+        val stale = Node("selector", null)
+        val notes = Node("notes", focusedField = true)
+        val window = Node("window", stale, notes)
+        fun search(limit: Int) = findInTree(
+            stale, limit, { it.children.asSequence() }, { it.focusedField }, { window },
+        )
+
+        assertNull(search(4))
+        assertEquals(notes, search(5))
+    }
+
+    @Test
     fun theSearchStopsAtItsLimit() {
         val root = Node("root", Node("a"), Node("b", Node("field", focusedField = true)))
         assertNull(find(root, limit = 3))

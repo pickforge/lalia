@@ -235,20 +235,19 @@ class DictationService : AccessibilityService(), Bubble.Actions {
         }
     }
 
-    /**
-     * The node with input focus. After focus moves, some Compose apps answer with a container that
-     * does not have focus itself, so the field is looked up inside it. A real answer has focus and
-     * costs no search.
-     */
     private fun focusedNode(): AccessibilityNodeInfo? {
         val found = findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return null
         if (found.isFocused) return found
+
+        // Compose can return the previous field or a sibling of the new field. Search only
+        // the window that reported input focus, and never reuse an unfocused field.
         return findInTree(
             found,
             limit = FOCUS_SEARCH_NODES,
             children = { node -> (0 until node.childCount).asSequence().map(node::getChild) },
-            matches = { it.isFocused && it.isEditable },
-        ) ?: found
+            matches = { it.isFocused && it.refresh() && it.isFocused && it.isEditable },
+            fallbackRoot = { rootInActiveWindow?.takeIf { it.windowId == found.windowId && it != found } },
+        )
     }
 
     // Logs only the app and the reason, never field contents, and only when they change.
