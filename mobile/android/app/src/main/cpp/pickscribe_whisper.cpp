@@ -45,6 +45,9 @@ constexpr float kEchoClipMinAvgProb = 0.80f;
 // entropy fallbacks, and encoder runs, added up over the life of the state.
 extern "C" void whisper_pickscribe_counters(struct whisper_state *state, int64_t *out);
 
+extern "C" int whisper_pickscribe_detect(whisper_context *, whisper_state *, int, float *,
+                                         ggml_abort_callback, void *);
+
 // A loaded model with the state that every dictation reuses, so the compute buffers are
 // allocated once. `abort` stops a transcription in progress.
 struct Model {
@@ -125,14 +128,19 @@ bool set_window(whisper_context *ctx, whisper_state *state, const float *pcm, in
     return whisper_full_with_state(ctx, state, params, pcm, n_samples) == 0;
 }
 
+bool should_abort(void *model) {
+    return static_cast<Model *>(model)->abort.load(std::memory_order_relaxed);
+}
+
 // Free detection over all languages mislabels short Portuguese clips as Spanish or Galician
 // too often, so only the configured languages compete. Expects the clip's mel and window in
 // the state, from set_window.
-const char *pick_language(whisper_context *ctx, whisper_state *state,
+const char *pick_language(Model *model,
                           const std::vector<std::string> &codes, int32_t threads) {
     if (codes.empty()) return "auto";
     std::vector<float> probabilities(whisper_lang_max_id() + 1, 0.0f);
-    if (whisper_lang_auto_detect_with_state(ctx, state, 0, threads, probabilities.data()) < 0) {
+    if (whisper_pickscribe_detect(model->ctx, model->state, threads, probabilities.data(),
+                                  should_abort, model) < 0) {
         return nullptr;
     }
     int best = -1;
@@ -141,10 +149,6 @@ const char *pick_language(whisper_context *ctx, whisper_state *state,
         if (id >= 0 && (best < 0 || probabilities[id] > probabilities[best])) best = id;
     }
     return best < 0 ? "auto" : whisper_lang_str(best);
-}
-
-bool should_abort(void *model) {
-    return static_cast<Model *>(model)->abort.load(std::memory_order_relaxed);
 }
 
 char *copy_string(const std::string &text) {
@@ -285,9 +289,9 @@ PS_API int32_t ps_transcribe(Model *model, const float *pcm, int32_t n_samples,
     const int single = codes.size() == 1 ? whisper_lang_id(codes[0].c_str()) : -1;
     const bool detect = single < 0;
     if (detect && !set_window(ctx, state, pcm, n_samples, window, threads)) return 2;
-    const char *language = detect ? pick_language(ctx, state, codes, threads) : whisper_lang_str(single);
-    if (language == nullptr) return 2;
+    const char *language = detect ? pick_language(model, codes, threads) : whisper_lang_str(single);
     if (should_abort(model)) return 5;
+    if (language == nullptr) return 2;
     whisper_full_params params = whisper_full_default_params(
         beam_size > 1 ? WHISPER_SAMPLING_BEAM_SEARCH : WHISPER_SAMPLING_GREEDY);
     if (beam_size > 1) {

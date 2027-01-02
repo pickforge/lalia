@@ -94,7 +94,7 @@
              WHISPER_LOG_ERROR("%s: failed to encode\n", __func__);
              return -6;
          }
-@@ -9393,3 +9408,14 @@
+@@ -9393,3 +9408,28 @@
      fputs(text, stderr);
      fflush(stderr);
  }
@@ -108,6 +108,20 @@
 +    out[3] = state->n_fail_p;
 +    out[4] = state->n_fail_h;
 +    out[5] = state->n_encode;
++}
++
++// During language detection the public API passes null callbacks. Check between CPU
++// operations as well as at the encoder and decoder boundaries. The state is reused.
++extern "C" int whisper_pickscribe_detect(whisper_context * ctx, whisper_state * state,
++        int threads, float * probs, ggml_abort_callback cancel, void * data) {
++    for (auto backend : state->backends) {
++        if (ggml_backend_is_cpu(backend)) ggml_backend_cpu_set_abort_callback(backend, cancel, data);
++    }
++    const int result = whisper_lang_auto_detect_internal(ctx, state, 0, threads, probs, cancel, data);
++    for (auto backend : state->backends) {
++        if (ggml_backend_is_cpu(backend)) ggml_backend_cpu_set_abort_callback(backend, nullptr, nullptr);
++    }
++    return result;
 +}
 --- a/ggml/include/ggml-hexagon.h
 +++ b/ggml/include/ggml-hexagon.h
